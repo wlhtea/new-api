@@ -12,6 +12,8 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/middleware"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service/volcasset"
+	"github.com/QuantumNous/new-api/setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -287,6 +289,7 @@ func TestVolcAssetCreateAssetOwnerWritesInExplicitTransaction(t *testing.T) {
 func TestVolcAssetCreateAssetOwnerRechecksDeletedParentAfterUpstream(t *testing.T) {
 	token, channel := setupVolcAssetRouterTest(t)
 	setVolcAssetOwnerTestPrice(t, `{"seedance-assets":0}`)
+	require.NoError(t, model.DB.Where("resource_type = ? AND group_id = ?", model.AssetResourceTypeAsset, "group-id").Delete(&model.AssetResource{}).Error)
 	upstreamCalls := 0
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		upstreamCalls++
@@ -446,7 +449,11 @@ func TestVolcAssetOwnerListAssetGroupsFiltersBeforeUpstream(t *testing.T) {
 			}
 			require.NoError(t, json.Unmarshal(response.Body.Bytes(), &payload))
 			assert.NotNil(t, payload.Result.Items)
-			assert.Equal(t, payload.Result.TotalCount, len(payload.Result.Items))
+			if tt.wantUpstream == 0 {
+				assert.Zero(t, payload.Result.TotalCount)
+			} else {
+				assert.Equal(t, 2, payload.Result.TotalCount)
+			}
 			if tt.wantUpstream == 0 {
 				assert.Empty(t, payload.Result.Items)
 				assert.Equal(t, 10, payload.Result.PageSize)
@@ -471,6 +478,7 @@ func TestVolcAssetOwnerListAssetsFiltersBeforeUpstream(t *testing.T) {
 	}{
 		{name: "requested IDs intersect ownership", body: `{"model":"seedance-assets","GroupId":"group-id","AssetIds":["asset-id","asset-two","foreign-asset","missing"],"PageSize":1,"PageNumber":2}`, wantForwarded: []string{"asset-id"}, wantUpstream: 1},
 		{name: "missing IDs generate owned filter", body: `{"model":"seedance-assets","PageSize":50}`, wantForwarded: []string{"asset-id", "asset-two"}, wantUpstream: 1},
+		{name: "owned group applies additional filter", body: `{"model":"seedance-assets","GroupId":"group-id","PageSize":1}`, wantForwarded: []string{"asset-id"}, wantUpstream: 1},
 		{name: "foreign group stays local", body: `{"model":"seedance-assets","GroupId":"foreign-group","PageSize":10}`, wantUpstream: 0},
 		{name: "empty intersection stays local", body: `{"model":"seedance-assets","AssetIds":["foreign-asset","missing"],"PageSize":10}`, wantUpstream: 0},
 	}
@@ -518,7 +526,11 @@ func TestVolcAssetOwnerListAssetsFiltersBeforeUpstream(t *testing.T) {
 			}
 			require.NoError(t, json.Unmarshal(response.Body.Bytes(), &payload))
 			assert.NotNil(t, payload.Result.Items)
-			assert.Equal(t, payload.Result.TotalCount, len(payload.Result.Items))
+			if tt.wantUpstream == 0 {
+				assert.Zero(t, payload.Result.TotalCount)
+			} else {
+				assert.Equal(t, 2, payload.Result.TotalCount)
+			}
 			if tt.wantUpstream == 0 {
 				assert.Empty(t, payload.Result.Items)
 				assert.Equal(t, 10, payload.Result.PageSize)
@@ -665,8 +677,8 @@ func TestVolcAssetOwnerResponseSizeLimit(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			token, channel := setupVolcAssetRouterTest(t)
 			setVolcAssetOwnerTestPrice(t, `{"seedance-assets":0}`)
-			prefix := []byte(`{"Result":{"Items":[],"TotalCount":0,"Pad":"`)
-			suffix := []byte(`"}}`)
+			prefix := []byte(`{"Result":{"Items":[{"Id":"asset-id","Name":"`)
+			suffix := []byte(`"}],"PageNumber":1,"PageSize":1,"TotalCount":1}}`)
 			padding := maxResponseBytes + tt.extraBytes - len(prefix) - len(suffix)
 			responsePayload := append(append(append([]byte{}, prefix...), bytes.Repeat([]byte("x"), padding)...), suffix...)
 			require.Len(t, responsePayload, maxResponseBytes+tt.extraBytes)
@@ -693,4 +705,350 @@ func TestVolcAssetOwnerResponseSizeLimit(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestVolcAssetOwnerListFiltersPartialErrorResponse(t *testing.T) {
+	token, channel := setupVolcAssetRouterTest(t)
+	setVolcAssetOwnerTestPrice(t, `{"seedance-assets":0}`)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = w.Write([]byte(`{
+			"ResponseMetadata":{"RequestId":"safe-request","Error":{"Code":"PartialFailure","Message":"partial upstream failure"}},
+			"Result":{"Items":[
+				{"Id":"asset-id","Name":"owned-name","Url":"https://owned.invalid/asset-id"},
+				{"Id":"foreign-asset","Name":"foreign-secret-name","Url":"https://foreign.invalid/secret"}
+			],"PageNumber":1,"PageSize":1,"TotalCount":2}}
+		`))
+	}))
+	defer upstream.Close()
+	channel.BaseURL = &upstream.URL
+	channel.Key = "partial-error-ak|partial-error-sk"
+	require.NoError(t, model.DB.Save(channel).Error)
+
+	response := serveVolcAssetOwnerBearer("ListAssets", token.Key, []byte(`{"model":"seedance-assets","PageSize":1}`))
+
+	assert.Equal(t, http.StatusUnprocessableEntity, response.Code, response.Body.String())
+	assert.Contains(t, response.Body.String(), "asset-id")
+	assert.Contains(t, response.Body.String(), `"Code":"PartialFailure"`)
+	assert.NotContains(t, response.Body.String(), "foreign-asset")
+	assert.NotContains(t, response.Body.String(), "foreign-secret-name")
+	assert.NotContains(t, response.Body.String(), "https://foreign.invalid/secret")
+}
+
+func TestVolcAssetOwnerListSanitizesErrorMetadata(t *testing.T) {
+	token, channel := setupVolcAssetRouterTest(t)
+	setVolcAssetOwnerTestPrice(t, `{"seedance-assets":0}`)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = w.Write([]byte(`{
+			"ResponseMetadata":{"RequestId":"safe-request","Error":{"Code":"PartialFailure","Message":"foreign-asset foreign-secret-name https://foreign.invalid/secret"},"Debug":"foreign-asset"},
+			"Result":{"Items":[],"Debug":"foreign-asset"},
+			"Debug":"foreign-secret-name https://foreign.invalid/secret"
+		}`))
+	}))
+	defer upstream.Close()
+	channel.BaseURL = &upstream.URL
+	channel.Key = "error-metadata-ak|error-metadata-sk"
+	require.NoError(t, model.DB.Save(channel).Error)
+
+	response := serveVolcAssetOwnerBearer("ListAssets", token.Key, []byte(`{"model":"seedance-assets"}`))
+
+	assert.Equal(t, http.StatusUnprocessableEntity, response.Code, response.Body.String())
+	assert.Contains(t, response.Body.String(), `"Code":"PartialFailure"`)
+	assert.Contains(t, response.Body.String(), `"RequestId":"safe-request"`)
+	assert.NotContains(t, response.Body.String(), "foreign-asset")
+	assert.NotContains(t, response.Body.String(), "foreign-secret-name")
+	assert.NotContains(t, response.Body.String(), "https://foreign.invalid/secret")
+	assert.NotContains(t, response.Body.String(), "Debug")
+}
+
+func TestVolcAssetOwnerListRejectsMalformedResponseShapes(t *testing.T) {
+	tests := []struct {
+		name   string
+		status int
+		body   string
+	}{
+		{name: "success missing result", status: http.StatusOK, body: `{"ResponseMetadata":{"RequestId":"safe-request"}}`},
+		{name: "success null result", status: http.StatusOK, body: `{"Result":null}`},
+		{name: "success missing items", status: http.StatusOK, body: `{"Result":{"TotalCount":1}}`},
+		{name: "success item missing id", status: http.StatusOK, body: `{"Result":{"Items":[{"Name":"asset-id"}]}}`},
+		{name: "error malformed result", status: http.StatusUnprocessableEntity, body: `{"ResponseMetadata":{"Error":{"Code":"PartialFailure"}},"Result":"foreign-asset"}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			token, channel := setupVolcAssetRouterTest(t)
+			setVolcAssetOwnerTestPrice(t, `{"seedance-assets":0}`)
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tt.status)
+				_, _ = w.Write([]byte(tt.body))
+			}))
+			defer upstream.Close()
+			channel.BaseURL = &upstream.URL
+			channel.Key = "malformed-list-ak|malformed-list-sk"
+			require.NoError(t, model.DB.Save(channel).Error)
+
+			response := serveVolcAssetOwnerBearer("ListAssets", token.Key, []byte(`{"model":"seedance-assets"}`))
+
+			assert.Equal(t, http.StatusBadGateway, response.Code, response.Body.String())
+			assert.NotContains(t, response.Body.String(), "foreign-asset")
+		})
+	}
+}
+
+func TestVolcAssetOwnerListPreservesSafeErrorWithoutResult(t *testing.T) {
+	token, channel := setupVolcAssetRouterTest(t)
+	setVolcAssetOwnerTestPrice(t, `{"seedance-assets":0}`)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = w.Write([]byte(`{"ResponseMetadata":{"RequestId":"safe-request","Error":{"Code":"PartialFailure","Message":"safe message"}}}`))
+	}))
+	defer upstream.Close()
+	channel.BaseURL = &upstream.URL
+	channel.Key = "safe-error-ak|safe-error-sk"
+	require.NoError(t, model.DB.Save(channel).Error)
+
+	response := serveVolcAssetOwnerBearer("ListAssets", token.Key, []byte(`{"model":"seedance-assets"}`))
+
+	assert.Equal(t, http.StatusUnprocessableEntity, response.Code, response.Body.String())
+	assert.Contains(t, response.Body.String(), `"Code":"PartialFailure"`)
+	assert.NotContains(t, response.Body.String(), `"Result"`)
+}
+
+func TestVolcAssetCreateAssetOwnerCannotPinChannelOutsideTokenGroup(t *testing.T) {
+	token, originalChannel := setupVolcAssetRouterTest(t)
+	setVolcAssetOwnerTestPrice(t, `{"seedance-assets":0}`)
+	previousUsableGroups := setting.UserUsableGroups2JSONString()
+	previousGroupRatios := ratio_setting.GroupRatio2JSONString()
+	require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(`{"default":"Default","vip":"VIP"}`))
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"vip":1}`))
+	t.Cleanup(func() {
+		require.NoError(t, setting.UpdateUserUsableGroupsByJSONString(previousUsableGroups))
+		require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(previousGroupRatios))
+	})
+
+	originalCalls := 0
+	originalUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		originalCalls++
+		_, _ = w.Write([]byte(`{"Result":{"Id":"cross-group-asset"}}`))
+	}))
+	defer originalUpstream.Close()
+	originalChannel.BaseURL = &originalUpstream.URL
+	originalChannel.Key = "default-ak|default-sk"
+	originalChannel.Priority = common.GetPointer[int64](0)
+	require.NoError(t, model.DB.Save(originalChannel).Error)
+
+	vipCalls := 0
+	vipUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		vipCalls++
+		_, _ = w.Write([]byte(`{"Result":{"Id":"vip-selected-asset"}}`))
+	}))
+	defer vipUpstream.Close()
+	vipChannel := &model.Channel{
+		Id: 4202, Type: constant.ChannelTypeVolcAssets, Key: "vip-ak|vip-sk", BaseURL: &vipUpstream.URL,
+		Status: common.ChannelStatusEnabled, Name: "VIP assets", Models: middleware.VolcAssetRoutingModel,
+		Group: "vip", Priority: common.GetPointer[int64](100),
+		OtherInfo: `{"protocol":"ark","project_name":"router-project","backend_id":"router-backend"}`,
+	}
+	require.NoError(t, model.DB.Create(vipChannel).Error)
+	require.NoError(t, vipChannel.AddAbilities(model.DB))
+	vipToken := createVolcAssetOwnerToken(t, 4202, token.UserId, "viponlyapikey", "vip")
+
+	response := serveVolcAssetOwnerBearer("CreateAsset", vipToken.Key, []byte(`{"model":"seedance-assets","GroupId":"group-id","Name":"cross-group"}`))
+
+	assert.Equal(t, http.StatusNotFound, response.Code, response.Body.String())
+	assert.Zero(t, originalCalls)
+	assert.Zero(t, vipCalls)
+	var assets int64
+	require.NoError(t, model.DB.Model(&model.AssetResource{}).Where("resource_id IN ?", []string{"cross-group-asset", "vip-selected-asset"}).Count(&assets).Error)
+	assert.Zero(t, assets)
+	var successLogs int64
+	require.NoError(t, model.LOG_DB.Model(&model.Log{}).Where("type = ?", model.LogTypeConsume).Count(&successLogs).Error)
+	assert.Zero(t, successLogs)
+}
+
+func TestVolcAssetCreateAssetOwnerCannotPinChannelWithoutAssetModel(t *testing.T) {
+	token, originalChannel := setupVolcAssetRouterTest(t)
+	setVolcAssetOwnerTestPrice(t, `{"seedance-assets":0}`)
+	originalCalls := 0
+	originalUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		originalCalls++
+		_, _ = w.Write([]byte(`{"Result":{"Id":"unsupported-model-asset"}}`))
+	}))
+	defer originalUpstream.Close()
+	originalChannel.BaseURL = &originalUpstream.URL
+	originalChannel.Key = "unsupported-ak|unsupported-sk"
+	originalChannel.Models = "unrelated-model"
+	originalChannel.Priority = common.GetPointer[int64](0)
+	require.NoError(t, model.DB.Save(originalChannel).Error)
+	require.NoError(t, model.DB.Where("channel_id = ?", originalChannel.Id).Delete(&model.Ability{}).Error)
+	require.NoError(t, originalChannel.AddAbilities(model.DB))
+
+	selectedCalls := 0
+	selectedUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		selectedCalls++
+		_, _ = w.Write([]byte(`{"Result":{"Id":"selected-model-asset"}}`))
+	}))
+	defer selectedUpstream.Close()
+	selectedChannel := &model.Channel{
+		Id: 4202, Type: constant.ChannelTypeVolcAssets, Key: "selected-model-ak|selected-model-sk", BaseURL: &selectedUpstream.URL,
+		Status: common.ChannelStatusEnabled, Name: "supported assets", Models: middleware.VolcAssetRoutingModel,
+		Group: "default", Priority: common.GetPointer[int64](100),
+		OtherInfo: `{"protocol":"ark","project_name":"router-project","backend_id":"router-backend"}`,
+	}
+	require.NoError(t, model.DB.Create(selectedChannel).Error)
+	require.NoError(t, selectedChannel.AddAbilities(model.DB))
+
+	response := serveVolcAssetOwnerBearer("CreateAsset", token.Key, []byte(`{"model":"seedance-assets","GroupId":"group-id","Name":"unsupported-model"}`))
+
+	assert.Equal(t, http.StatusNotFound, response.Code, response.Body.String())
+	assert.Zero(t, originalCalls)
+	assert.Zero(t, selectedCalls)
+	var assets int64
+	require.NoError(t, model.DB.Model(&model.AssetResource{}).Where("resource_id IN ?", []string{"unsupported-model-asset", "selected-model-asset"}).Count(&assets).Error)
+	assert.Zero(t, assets)
+	var successLogs int64
+	require.NoError(t, model.LOG_DB.Model(&model.Log{}).Where("type = ?", model.LogTypeConsume).Count(&successLogs).Error)
+	assert.Zero(t, successLogs)
+}
+
+func TestVolcAssetOwnerListAssetGroupsSupportsMoreThanOneBatch(t *testing.T) {
+	token, channel := setupVolcAssetRouterTest(t)
+	setVolcAssetOwnerTestPrice(t, `{"seedance-assets":0}`)
+	for i := range 1000 {
+		require.NoError(t, model.RecordAssetResourceWithTx(model.DB, &model.AssetResource{
+			UserID: token.UserId, CreatorTokenID: token.Id, ChannelID: channel.Id,
+			BackendID: "router-backend", ProjectName: "router-project",
+			ResourceType: model.AssetResourceTypeGroup, ResourceID: fmt.Sprintf("bulk-group-%04d", i),
+		}))
+	}
+
+	upstreamCalls := 0
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstreamCalls++
+		var payload struct {
+			GroupIds []string `json:"GroupIds"`
+		}
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&payload))
+		assert.Len(t, payload.GroupIds, 1001)
+		assert.Contains(t, payload.GroupIds, "group-id")
+		assert.Contains(t, payload.GroupIds, "bulk-group-0999")
+		_, _ = w.Write([]byte(`{"Result":{"Items":[{"Id":"group-id"}],"PageNumber":2,"PageSize":1,"TotalCount":1001}}`))
+	}))
+	defer upstream.Close()
+	channel.BaseURL = &upstream.URL
+	channel.Key = "batched-list-ak|batched-list-sk"
+	require.NoError(t, model.DB.Save(channel).Error)
+
+	response := serveVolcAssetOwnerBearer("ListAssetGroups", token.Key, []byte(`{"model":"seedance-assets","PageNumber":2,"PageSize":1}`))
+
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	assert.Equal(t, 1, upstreamCalls)
+	var payload struct {
+		Result struct {
+			Items      []map[string]any `json:"Items"`
+			PageNumber int              `json:"PageNumber"`
+			PageSize   int              `json:"PageSize"`
+			TotalCount int              `json:"TotalCount"`
+		} `json:"Result"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &payload))
+	assert.Len(t, payload.Result.Items, 1)
+	assert.Equal(t, 2, payload.Result.PageNumber)
+	assert.Equal(t, 1, payload.Result.PageSize)
+	assert.Equal(t, 1001, payload.Result.TotalCount)
+}
+
+func TestVolcAssetListPreservesDistributorMultiKeyIndex(t *testing.T) {
+	token, channel := setupVolcAssetRouterTest(t)
+	setVolcAssetOwnerTestPrice(t, `{"seedance-assets":0}`)
+	upstreamCalls := 0
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstreamCalls++
+		auth, err := volcasset.ParseAuthorization(r.Header.Get("Authorization"))
+		require.NoError(t, err)
+		assert.Equal(t, "list-ak-one", auth.AccessKey)
+		_, _ = w.Write([]byte(`{"Result":{"Items":[],"TotalCount":0}}`))
+	}))
+	defer upstream.Close()
+	channel.BaseURL = &upstream.URL
+	channel.Key = "list-ak-zero|list-sk-zero\nlist-ak-one|list-sk-one"
+	channel.ChannelInfo = model.ChannelInfo{
+		IsMultiKey: true, MultiKeySize: 2, MultiKeyMode: constant.MultiKeyModePolling, MultiKeyPollingIndex: 1,
+	}
+	require.NoError(t, model.DB.Save(channel).Error)
+
+	response := serveVolcAssetOwnerBearer("ListAssets", token.Key, []byte(`{"model":"seedance-assets"}`))
+
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	assert.Equal(t, 1, upstreamCalls)
+	var entry model.Log
+	require.NoError(t, model.LOG_DB.Where("type = ?", model.LogTypeConsume).Take(&entry).Error)
+	assert.Equal(t, channel.Id, entry.ChannelId)
+	var other struct {
+		AdminInfo struct {
+			IsMultiKey    bool `json:"is_multi_key"`
+			MultiKeyIndex int  `json:"multi_key_index"`
+		} `json:"admin_info"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(entry.Other), &other))
+	assert.True(t, other.AdminInfo.IsMultiKey)
+	assert.Equal(t, 1, other.AdminInfo.MultiKeyIndex)
+}
+
+func TestVolcAssetCreateAssetPinnedChannelLogsItsOwnMultiKeyIndex(t *testing.T) {
+	token, originalChannel := setupVolcAssetRouterTest(t)
+	setVolcAssetOwnerTestPrice(t, `{"seedance-assets":0}`)
+	originalCalls := 0
+	originalUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		originalCalls++
+		auth, err := volcasset.ParseAuthorization(r.Header.Get("Authorization"))
+		require.NoError(t, err)
+		assert.Equal(t, "original-ak-zero", auth.AccessKey)
+		_, _ = w.Write([]byte(`{"Result":{"Id":"pinned-multi-key-asset"}}`))
+	}))
+	defer originalUpstream.Close()
+	originalChannel.BaseURL = &originalUpstream.URL
+	originalChannel.Key = "original-ak-zero|original-sk-zero\noriginal-ak-one|original-sk-one"
+	originalChannel.Priority = common.GetPointer[int64](0)
+	originalChannel.ChannelInfo = model.ChannelInfo{
+		IsMultiKey: true, MultiKeySize: 2, MultiKeyMode: constant.MultiKeyModePolling, MultiKeyPollingIndex: 0,
+	}
+	require.NoError(t, model.DB.Save(originalChannel).Error)
+
+	selectedCalls := 0
+	selectedUpstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		selectedCalls++
+		_, _ = w.Write([]byte(`{"Result":{"Id":"wrong-channel-asset"}}`))
+	}))
+	defer selectedUpstream.Close()
+	selectedChannel := &model.Channel{
+		Id: 4202, Type: constant.ChannelTypeVolcAssets, BaseURL: &selectedUpstream.URL,
+		Key:    "selected-ak-zero|selected-sk-zero\nselected-ak-one|selected-sk-one",
+		Status: common.ChannelStatusEnabled, Name: "selected multi-key assets", Models: middleware.VolcAssetRoutingModel,
+		Group: "default", Priority: common.GetPointer[int64](100),
+		OtherInfo: `{"protocol":"ark","project_name":"router-project","backend_id":"router-backend"}`,
+		ChannelInfo: model.ChannelInfo{
+			IsMultiKey: true, MultiKeySize: 2, MultiKeyMode: constant.MultiKeyModePolling, MultiKeyPollingIndex: 1,
+		},
+	}
+	require.NoError(t, model.DB.Create(selectedChannel).Error)
+	require.NoError(t, selectedChannel.AddAbilities(model.DB))
+
+	response := serveVolcAssetOwnerBearer("CreateAsset", token.Key, []byte(`{"model":"seedance-assets","GroupId":"group-id"}`))
+
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	assert.Equal(t, 1, originalCalls)
+	assert.Zero(t, selectedCalls)
+	var entry model.Log
+	require.NoError(t, model.LOG_DB.Where("type = ?", model.LogTypeConsume).Take(&entry).Error)
+	assert.Equal(t, originalChannel.Id, entry.ChannelId)
+	var other struct {
+		AdminInfo struct {
+			IsMultiKey    bool `json:"is_multi_key"`
+			MultiKeyIndex int  `json:"multi_key_index"`
+		} `json:"admin_info"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(entry.Other), &other))
+	assert.True(t, other.AdminInfo.IsMultiKey)
+	assert.Equal(t, 0, other.AdminInfo.MultiKeyIndex)
 }

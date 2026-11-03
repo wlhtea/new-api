@@ -137,6 +137,20 @@ func normalizeClickHouseDSN(dsn string) string {
 	return parsed.String()
 }
 
+// sqliteDSNWithForeignKeys makes the modernc driver enable FK enforcement on
+// every pooled connection, including custom SQLITE_PATH values without pragmas.
+func sqliteDSNWithForeignKeys(dsn string) string {
+	const pragma = "_pragma=foreign_keys(1)"
+	if strings.Contains(dsn, pragma) {
+		return dsn
+	}
+	separator := "?"
+	if strings.Contains(dsn, "?") {
+		separator = "&"
+	}
+	return dsn + separator + pragma
+}
+
 func chooseDB(envName string, isLog bool) (*gorm.DB, common.DatabaseType, error) {
 	dsn := os.Getenv(envName)
 	if dsn != "" {
@@ -161,7 +175,7 @@ func chooseDB(envName string, isLog bool) (*gorm.DB, common.DatabaseType, error)
 		}
 		if strings.HasPrefix(dsn, "local") {
 			common.SysLog(common.LogText("SQL_DSN not set, using SQLite as database"))
-			db, err := gorm.Open(sqlite.Open(common.SQLitePath), newGormConfig(true))
+			db, err := gorm.Open(sqlite.Open(sqliteDSNWithForeignKeys(common.SQLitePath)), newGormConfig(true))
 			return db, common.DatabaseTypeSQLite, err
 		}
 		// Use MySQL
@@ -179,7 +193,7 @@ func chooseDB(envName string, isLog bool) (*gorm.DB, common.DatabaseType, error)
 	}
 	// Use SQLite
 	common.SysLog(common.LogText("SQL_DSN not set, using SQLite as database"))
-	db, err := gorm.Open(sqlite.Open(common.SQLitePath), newGormConfig(true))
+	db, err := gorm.Open(sqlite.Open(sqliteDSNWithForeignKeys(common.SQLitePath)), newGormConfig(true))
 	return db, common.DatabaseTypeSQLite, err
 }
 

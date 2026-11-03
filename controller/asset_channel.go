@@ -351,22 +351,22 @@ func volcAssetRequestedIDs(body map[string]any, key string) ([]string, bool, err
 }
 
 func volcAssetOwnedCandidateIDs(scope model.AssetResourceListScope, resourceType string) ([]string, error) {
-	query := model.DB.Model(&model.AssetResource{}).Where(
-		"user_id = ? AND channel_id = ? AND backend_id = ? AND project_name = ? AND resource_type = ?",
-		scope.UserID, scope.ChannelID, scope.BackendID, scope.ProjectName, resourceType,
-	)
-	if resourceType == model.AssetResourceTypeAsset && scope.GroupID != "" {
-		query = query.Where("group_id = ?", scope.GroupID)
+	ids := make([]string, 0)
+	cursor := uint(0)
+	for {
+		batch, nextID, done, err := model.ListOwnedAssetResourceIDsBatchWithTx(model.DB, scope, resourceType, cursor, 1000)
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, batch...)
+		if done {
+			return ids, nil
+		}
+		if nextID <= cursor {
+			return nil, fmt.Errorf("asset ownership pagination did not advance")
+		}
+		cursor = nextID
 	}
-	var resources []model.AssetResource
-	if err := query.Order("id").Find(&resources).Error; err != nil {
-		return nil, err
-	}
-	ids := make([]string, 0, len(resources))
-	for _, resource := range resources {
-		ids = append(ids, resource.ResourceID)
-	}
-	return ids, nil
 }
 
 // prepareVolcAssetListFilter applies ownership before any upstream call. The
@@ -404,18 +404,21 @@ func prepareVolcAssetListFilter(logicalAction string, body map[string]any, scope
 			return allowed, err
 		}
 	}
-	var owned model.AssetResourceIDSet
-	if resourceType == model.AssetResourceTypeGroup {
-		owned, err = model.FilterOwnedAssetResourceIDsWithTx(model.DB, scope, candidates, nil)
-	} else {
-		owned, err = model.FilterOwnedAssetResourceIDsWithTx(model.DB, scope, nil, candidates)
-	}
-	if err != nil {
-		return allowed, err
-	}
-	ids := owned.GroupIDs
-	if resourceType == model.AssetResourceTypeAsset {
-		ids = owned.AssetIDs
+	ids := candidates
+	if requested {
+		var owned model.AssetResourceIDSet
+		if resourceType == model.AssetResourceTypeGroup {
+			owned, err = model.FilterOwnedAssetResourceIDsWithTx(model.DB, scope, candidates, nil)
+		} else {
+			owned, err = model.FilterOwnedAssetResourceIDsWithTx(model.DB, scope, nil, candidates)
+		}
+		if err != nil {
+			return allowed, err
+		}
+		ids = owned.GroupIDs
+		if resourceType == model.AssetResourceTypeAsset {
+			ids = owned.AssetIDs
+		}
 	}
 	for _, id := range ids {
 		allowed[id] = struct{}{}
@@ -444,38 +447,84 @@ func filterVolcAssetListResponse(responseBody []byte, allowed map[string]struct{
 	if err := json.Unmarshal(responseBody, &envelope); err != nil || envelope == nil {
 		return nil, fmt.Errorf("invalid upstream list response")
 	}
-	result, _ := envelope["Result"].(map[string]any)
-	if result == nil {
-		result = make(map[string]any)
-		envelope["Result"] = result
-	}
-	items := make([]any, 0)
-	if rawItems, exists := result["Items"]; exists && rawItems != nil {
-		var ok bool
-		items, ok = rawItems.([]any)
-		if !ok {
-			return nil, fmt.Errorf("invalid upstream list items")
+
+	sanitized := make(map[string]any)
+	hasUpstreamError := false
+	if rawMetadata, exists := envelope["ResponseMetadata"]; exists {
+		metadata, ok := rawMetadata.(map[string]any)
+		if !ok || metadata == nil {
+			return nil, fmt.Errorf("invalid upstream response metadata")
 		}
+		safeMetadata := make(map[string]any)
+		if rawRequestID, exists := metadata["RequestId"]; exists {
+			requestID, ok := rawRequestID.(string)
+			if !ok {
+				return nil, fmt.Errorf("invalid upstream request ID")
+			}
+			safeMetadata["RequestId"] = requestID
+		}
+		if rawError, exists := metadata["Error"]; exists {
+			upstreamError, ok := rawError.(map[string]any)
+			if !ok || upstreamError == nil {
+				return nil, fmt.Errorf("invalid upstream response error")
+			}
+			code, ok := upstreamError["Code"].(string)
+			if !ok {
+				return nil, fmt.Errorf("invalid upstream response error code")
+			}
+			hasUpstreamError = true
+			safeMetadata["Error"] = map[string]any{
+				"Code": code, "Message": "upstream asset list request failed",
+			}
+		}
+		sanitized["ResponseMetadata"] = safeMetadata
+	}
+
+	rawResult, hasResult := envelope["Result"]
+	if !hasResult || rawResult == nil {
+		if !hasUpstreamError {
+			return nil, fmt.Errorf("upstream list response has no result or error")
+		}
+		return json.Marshal(sanitized)
+	}
+	result, ok := rawResult.(map[string]any)
+	if !ok || result == nil {
+		return nil, fmt.Errorf("invalid upstream list result")
+	}
+	rawItems, exists := result["Items"]
+	if !exists || rawItems == nil {
+		return nil, fmt.Errorf("invalid upstream list items")
+	}
+	items, ok := rawItems.([]any)
+	if !ok {
+		return nil, fmt.Errorf("invalid upstream list items")
 	}
 	filtered := make([]any, 0, len(items))
 	for _, rawItem := range items {
 		item, ok := rawItem.(map[string]any)
-		if !ok {
-			continue
+		if !ok || item == nil {
+			return nil, fmt.Errorf("invalid upstream list item")
 		}
 		id, ok := item["Id"].(string)
-		if !ok {
-			continue
+		if !ok || id == "" {
+			return nil, fmt.Errorf("invalid upstream list item ID")
 		}
 		if _, owned := allowed[id]; owned {
 			filtered = append(filtered, item)
 		}
 	}
-	result["Items"] = filtered
-	if _, exists := result["TotalCount"]; exists {
-		result["TotalCount"] = len(filtered)
+	safeResult := map[string]any{"Items": filtered}
+	for _, key := range []string{"PageNumber", "PageSize", "TotalCount"} {
+		if value, exists := result[key]; exists {
+			number, ok := value.(float64)
+			if !ok || number < 0 {
+				return nil, fmt.Errorf("invalid upstream list pagination")
+			}
+			safeResult[key] = value
+		}
 	}
-	return json.Marshal(envelope)
+	sanitized["Result"] = safeResult
+	return json.Marshal(sanitized)
 }
 
 // RelayVolcAsset relays one logical asset action through the selected channel.
@@ -604,6 +653,14 @@ func RelayVolcAsset(c *gin.Context) {
 			writeVolcAssetError(c, http.StatusNotFound, "ResourceNotFound", "asset resource not found")
 			return
 		}
+		usingGroup := common.GetContextKeyString(c, constant.ContextKeyUsingGroup)
+		if usingGroup == "auto" {
+			usingGroup = common.GetContextKeyString(c, constant.ContextKeyAutoGroup)
+		}
+		if !model.IsChannelEnabledForGroupModel(usingGroup, middleware.VolcAssetRoutingModel, fixedChannelID) {
+			writeVolcAssetError(c, http.StatusNotFound, "ResourceNotFound", "asset resource not found")
+			return
+		}
 		if fixedChannelID != channel.Id {
 			fixedChannel, channelErr := model.CacheGetChannel(fixedChannelID)
 			if channelErr != nil || fixedChannel.Type != constant.ChannelTypeVolcAssets || fixedChannel.Status != common.ChannelStatusEnabled {
@@ -629,10 +686,11 @@ func RelayVolcAsset(c *gin.Context) {
 	}
 
 	channelKey := ""
+	keyIndex := 0
 	if !channelPinned {
 		channelKey = common.GetContextKeyString(c, constant.ContextKeyChannelKey)
+		keyIndex = common.GetContextKeyInt(c, constant.ContextKeyChannelMultiKeyIndex)
 	}
-	keyIndex := 0
 	if channelKey == "" {
 		key, index, apiErr := channel.GetNextEnabledKey()
 		if apiErr != nil {
@@ -742,7 +800,7 @@ func RelayVolcAsset(c *gin.Context) {
 		writeVolcAssetError(c, http.StatusBadGateway, "UpstreamResponseTooLarge", "upstream response exceeded the 8 MiB limit")
 		return
 	}
-	if listAction && parseVolcAssetProbeResponse(response.StatusCode, responseBody) == nil {
+	if listAction {
 		responseBody, err = filterVolcAssetListResponse(responseBody, listAllowed)
 		if err != nil {
 			writeVolcAssetError(c, http.StatusBadGateway, "UpstreamResponseFailed", "failed to validate upstream list response")

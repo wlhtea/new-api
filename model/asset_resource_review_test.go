@@ -1,11 +1,14 @@
 package model
 
 import (
+	"bytes"
+	"log"
 	"testing"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/mysql"
+	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
@@ -292,4 +295,123 @@ func TestAssetResourceListRequiresExactScope(t *testing.T) {
 			require.Equal(t, []string{asset.ResourceID}, owned.AssetIDs)
 		})
 	}
+}
+
+func TestAssetResourceListOwnedIDsBatchesByKeyset(t *testing.T) {
+	t.Run("empty collection", func(t *testing.T) {
+		db := openAssetResourceTestDB(t)
+		ids, nextID, done, err := ListOwnedAssetResourceIDsBatchWithTx(
+			db, listScopeForAssetResource(validAssetGroup()), AssetResourceTypeGroup, 0, 1,
+		)
+		require.NoError(t, err)
+		assertBatch := []string{}
+		require.Equal(t, assertBatch, ids)
+		require.Zero(t, nextID)
+		require.True(t, done)
+	})
+
+	t.Run("page boundary and additional group filter", func(t *testing.T) {
+		db := openAssetResourceTestDB(t)
+		firstGroup := validAssetGroup()
+		require.NoError(t, RecordAssetResourceWithTx(db, firstGroup))
+		firstAsset := validAssetGroup()
+		firstAsset.ResourceType = AssetResourceTypeAsset
+		firstAsset.ResourceID = "asset-1"
+		firstAsset.GroupID = firstGroup.ResourceID
+		require.NoError(t, RecordAssetResourceWithTx(db, firstAsset))
+
+		secondGroup := validAssetGroup()
+		secondGroup.CreatorTokenID = 12
+		secondGroup.ResourceID = "group-2"
+		require.NoError(t, RecordAssetResourceWithTx(db, secondGroup))
+		secondAsset := validAssetGroup()
+		secondAsset.CreatorTokenID = 12
+		secondAsset.ResourceType = AssetResourceTypeAsset
+		secondAsset.ResourceID = "asset-2"
+		secondAsset.GroupID = secondGroup.ResourceID
+		require.NoError(t, RecordAssetResourceWithTx(db, secondAsset))
+
+		ids, nextID, done, err := ListOwnedAssetResourceIDsBatchWithTx(
+			db, listScopeForAssetResource(firstGroup), AssetResourceTypeGroup, 0, 1,
+		)
+		require.NoError(t, err)
+		require.Equal(t, []string{firstGroup.ResourceID}, ids)
+		require.Equal(t, firstGroup.ID, nextID)
+		require.False(t, done)
+
+		ids, secondNextID, done, err := ListOwnedAssetResourceIDsBatchWithTx(
+			db, listScopeForAssetResource(firstGroup), AssetResourceTypeGroup, nextID, 1,
+		)
+		require.NoError(t, err)
+		require.Equal(t, []string{secondGroup.ResourceID}, ids)
+		require.Equal(t, secondGroup.ID, secondNextID)
+		require.False(t, done)
+
+		ids, finalNextID, done, err := ListOwnedAssetResourceIDsBatchWithTx(
+			db, listScopeForAssetResource(firstGroup), AssetResourceTypeGroup, secondNextID, 1,
+		)
+		require.NoError(t, err)
+		require.Empty(t, ids)
+		require.Equal(t, secondNextID, finalNextID)
+		require.True(t, done)
+
+		scope := listScopeForAssetResource(firstGroup)
+		scope.GroupID = firstGroup.ResourceID
+		ids, assetCursor, done, err := ListOwnedAssetResourceIDsBatchWithTx(db, scope, AssetResourceTypeAsset, 0, 1)
+		require.NoError(t, err)
+		require.Equal(t, []string{firstAsset.ResourceID}, ids)
+		require.False(t, done, "a full page requires one empty keyset read to prove completion")
+		ids, _, done, err = ListOwnedAssetResourceIDsBatchWithTx(db, scope, AssetResourceTypeAsset, assetCursor, 1)
+		require.NoError(t, err)
+		require.Empty(t, ids)
+		require.True(t, done)
+	})
+
+	t.Run("batch limit remains bounded", func(t *testing.T) {
+		db := openAssetResourceTestDB(t)
+		for _, limit := range []int{0, -1, 1001} {
+			ids, _, done, err := ListOwnedAssetResourceIDsBatchWithTx(
+				db, listScopeForAssetResource(validAssetGroup()), AssetResourceTypeGroup, 0, limit,
+			)
+			require.ErrorIs(t, err, ErrAssetResourceInvalid)
+			require.Empty(t, ids)
+			require.True(t, done)
+		}
+	})
+}
+
+func TestAssetResourceMigrationDryRunSQLHasParentFK(t *testing.T) {
+	t.Run("mysql", func(t *testing.T) {
+		sqlDB, mock, err := sqlmock.New()
+		require.NoError(t, err)
+		defer sqlDB.Close()
+		var output bytes.Buffer
+		db, err := gorm.Open(mysql.New(mysql.Config{Conn: sqlDB, SkipInitializeWithVersion: true}), &gorm.Config{
+			DryRun: true, DisableAutomaticPing: true,
+			Logger: logger.New(log.New(&output, "", 0), logger.Config{LogLevel: logger.Info}),
+		})
+		require.NoError(t, err)
+		require.NoError(t, db.Migrator().CreateTable(&AssetResource{}))
+		generated := output.String()
+		require.Contains(t, generated, "`parent_id` bigint unsigned")
+		require.Contains(t, generated, "FOREIGN KEY (`parent_id`) REFERENCES `asset_resources`(`id`) ON DELETE RESTRICT")
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
+
+	t.Run("postgres", func(t *testing.T) {
+		sqlDB, mock, err := sqlmock.New()
+		require.NoError(t, err)
+		defer sqlDB.Close()
+		var output bytes.Buffer
+		db, err := gorm.Open(postgres.New(postgres.Config{Conn: sqlDB, PreferSimpleProtocol: true}), &gorm.Config{
+			DryRun: true, DisableAutomaticPing: true,
+			Logger: logger.New(log.New(&output, "", 0), logger.Config{LogLevel: logger.Info}),
+		})
+		require.NoError(t, err)
+		require.NoError(t, db.Migrator().CreateTable(&AssetResource{}))
+		generated := output.String()
+		require.Contains(t, generated, "\"parent_id\" bigint")
+		require.Contains(t, generated, "FOREIGN KEY (\"parent_id\") REFERENCES \"asset_resources\"(\"id\") ON DELETE RESTRICT")
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
 }

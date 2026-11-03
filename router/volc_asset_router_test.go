@@ -96,6 +96,12 @@ func setupVolcAssetRouterTest(t *testing.T) (*model.Token, *model.Channel) {
 	return token, channel
 }
 
+func resetVolcAssetChannelResources(t *testing.T, channelID int) {
+	t.Helper()
+	require.NoError(t, model.DB.Where("channel_id = ? AND resource_type = ?", channelID, model.AssetResourceTypeAsset).Delete(&model.AssetResource{}).Error)
+	require.NoError(t, model.DB.Where("channel_id = ?", channelID).Delete(&model.AssetResource{}).Error)
+}
+
 func signedVolcAssetRouterRequest(t *testing.T, token *model.Token, target string, body []byte) *http.Request {
 	t.Helper()
 	request := httptest.NewRequest(http.MethodPost, target, bytes.NewReader(body))
@@ -116,7 +122,7 @@ func TestVolcAssetBearerRouteRelaysWithChannelProfileAndFreshSignature(t *testin
 	t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(previousModelPrice)) })
 
 	upstreamCalls := 0
-	upstreamBody := []byte(`{"ResponseMetadata":{"Error":{"Code":"UpstreamDenied","Message":"keep-me"}},"Result":{"kept":true}}`)
+	upstreamBody := []byte(`{"ResponseMetadata":{"Error":{"Code":"UpstreamDenied","Message":"keep-me"},"RequestId":"request-id"}}`)
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		upstreamCalls++
 		body, err := io.ReadAll(r.Body)
@@ -158,9 +164,10 @@ func TestVolcAssetBearerRouteRelaysWithChannelProfileAndFreshSignature(t *testin
 	engine.ServeHTTP(response, request)
 
 	assert.Equal(t, http.StatusUnprocessableEntity, response.Code, response.Body.String())
-	assert.Equal(t, upstreamBody, response.Body.Bytes())
+	assert.Equal(t, []byte(`{"ResponseMetadata":{"Error":{"Code":"UpstreamDenied","Message":"upstream asset list request failed"},"RequestId":"request-id"}}`), response.Body.Bytes())
 	assert.Equal(t, 1, upstreamCalls)
 	assert.NotContains(t, response.Body.String(), "router-upstream-sk")
+	assert.NotContains(t, response.Body.String(), "keep-me")
 }
 
 func TestVolcAssetBearerRouteRejectsUnknownActionWithVolcError(t *testing.T) {
@@ -323,7 +330,7 @@ func TestVolcAssetCreateAssetRecordsOwnership(t *testing.T) {
 	channel.Key = "ownership-ak|ownership-sk"
 	channel.OtherInfo = `{"protocol":"ark","project_name":"ownership-project","backend_id":"ownership-backend"}`
 	require.NoError(t, model.DB.Save(channel).Error)
-	require.NoError(t, model.DB.Where("channel_id = ?", channel.Id).Delete(&model.AssetResource{}).Error)
+	resetVolcAssetChannelResources(t, channel.Id)
 	require.NoError(t, model.RecordAssetResourceWithTx(model.DB, &model.AssetResource{
 		UserID: token.UserId, CreatorTokenID: token.Id, ChannelID: channel.Id,
 		BackendID: "ownership-backend", ProjectName: "ownership-project",
@@ -369,7 +376,7 @@ func TestVolcAssetCreateAssetMissingUpstreamIDFailsClosed(t *testing.T) {
 	channel.Key = "ownership-ak|ownership-sk"
 	channel.OtherInfo = `{"protocol":"ark","project_name":"ownership-project","backend_id":"ownership-backend"}`
 	require.NoError(t, model.DB.Save(channel).Error)
-	require.NoError(t, model.DB.Where("channel_id = ?", channel.Id).Delete(&model.AssetResource{}).Error)
+	resetVolcAssetChannelResources(t, channel.Id)
 	require.NoError(t, model.RecordAssetResourceWithTx(model.DB, &model.AssetResource{
 		UserID: token.UserId, CreatorTokenID: token.Id, ChannelID: channel.Id,
 		BackendID: "ownership-backend", ProjectName: "ownership-project",
@@ -413,7 +420,7 @@ func TestVolcAssetCreateAssetOwnershipRecordFailureFailsClosed(t *testing.T) {
 	channel.Key = "ownership-ak|ownership-sk"
 	channel.OtherInfo = `{"protocol":"ark","project_name":"ownership-project","backend_id":"ownership-backend"}`
 	require.NoError(t, model.DB.Save(channel).Error)
-	require.NoError(t, model.DB.Where("channel_id = ?", channel.Id).Delete(&model.AssetResource{}).Error)
+	resetVolcAssetChannelResources(t, channel.Id)
 	require.NoError(t, model.RecordAssetResourceWithTx(model.DB, &model.AssetResource{
 		UserID: token.UserId, CreatorTokenID: token.Id, ChannelID: channel.Id,
 		BackendID: "ownership-backend", ProjectName: "ownership-project",
@@ -469,7 +476,7 @@ func TestVolcAssetCreateAssetUsesTraceableSanitizedName(t *testing.T) {
 	channel.Key = "naming-ak|naming-sk"
 	channel.OtherInfo = `{"protocol":"ark","project_name":"ownership-project","backend_id":"ownership-backend"}`
 	require.NoError(t, model.DB.Save(channel).Error)
-	require.NoError(t, model.DB.Where("channel_id = ?", channel.Id).Delete(&model.AssetResource{}).Error)
+	resetVolcAssetChannelResources(t, channel.Id)
 	require.NoError(t, model.RecordAssetResourceWithTx(model.DB, &model.AssetResource{
 		UserID: token.UserId, CreatorTokenID: token.Id, ChannelID: channel.Id,
 		BackendID: "ownership-backend", ProjectName: "ownership-project",
@@ -523,7 +530,7 @@ func TestVolcAssetPerCallBillingHonorsExplicitZeroAndFractionalPrices(t *testing
 			upstreamCalls := 0
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				upstreamCalls++
-				_, _ = w.Write([]byte(`{"Result":{}}`))
+				_, _ = w.Write([]byte(`{"Result":{"Items":[],"TotalCount":0}}`))
 			}))
 			defer upstream.Close()
 			baseURL := upstream.URL

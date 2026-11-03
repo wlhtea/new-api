@@ -27,17 +27,19 @@ var (
 // object; CreatorTokenID records provenance but does not restrict later access
 // by another token belonging to the same user.
 type AssetResource struct {
-	ID             int64  `json:"id" gorm:"primaryKey"`
-	UserID         int    `json:"user_id" gorm:"not null;index:idx_asset_resources_user_type_id,priority:1"`
-	CreatorTokenID int    `json:"creator_token_id" gorm:"not null"`
-	ChannelID      int    `json:"channel_id" gorm:"not null;uniqueIndex:uk_asset_resources_identity,priority:1"`
-	BackendID      string `json:"backend_id" gorm:"type:varchar(191);not null"`
-	ProjectName    string `json:"project_name" gorm:"type:varchar(191);not null"`
-	ResourceType   string `json:"resource_type" gorm:"type:varchar(16);not null;uniqueIndex:uk_asset_resources_identity,priority:2;index:idx_asset_resources_user_type_id,priority:2"`
-	ResourceID     string `json:"resource_id" gorm:"type:varchar(191);not null;uniqueIndex:uk_asset_resources_identity,priority:3;index:idx_asset_resources_user_type_id,priority:3"`
-	GroupID        string `json:"group_id" gorm:"type:varchar(191);not null;default:''"`
-	CreatedAt      int64  `json:"created_at" gorm:"not null"`
-	UpdatedAt      int64  `json:"updated_at" gorm:"not null"`
+	ID             uint           `json:"id" gorm:"primaryKey"`
+	UserID         int            `json:"user_id" gorm:"not null;index:idx_asset_resources_user_type_id,priority:1"`
+	CreatorTokenID int            `json:"creator_token_id" gorm:"not null"`
+	ChannelID      int            `json:"channel_id" gorm:"not null;uniqueIndex:uk_asset_resources_identity,priority:1"`
+	BackendID      string         `json:"backend_id" gorm:"type:varchar(191);not null"`
+	ProjectName    string         `json:"project_name" gorm:"type:varchar(191);not null"`
+	ResourceType   string         `json:"resource_type" gorm:"type:varchar(16);not null;uniqueIndex:uk_asset_resources_identity,priority:2;index:idx_asset_resources_user_type_id,priority:2"`
+	ResourceID     string         `json:"resource_id" gorm:"type:varchar(191);not null;uniqueIndex:uk_asset_resources_identity,priority:3;index:idx_asset_resources_user_type_id,priority:3"`
+	GroupID        string         `json:"group_id" gorm:"type:varchar(191);not null;default:''"`
+	ParentID       *uint          `json:"parent_id" gorm:"index"`
+	Parent         *AssetResource `json:"-" gorm:"foreignKey:ParentID;references:ID;constraint:OnDelete:RESTRICT"`
+	CreatedAt      int64          `json:"created_at" gorm:"not null"`
+	UpdatedAt      int64          `json:"updated_at" gorm:"not null"`
 }
 
 func validateAssetResource(resource *AssetResource) error {
@@ -48,7 +50,7 @@ func validateAssetResource(resource *AssetResource) error {
 	}
 	switch resource.ResourceType {
 	case AssetResourceTypeGroup:
-		if resource.GroupID != "" {
+		if resource.GroupID != "" || resource.ParentID != nil {
 			return ErrAssetResourceInvalid
 		}
 	case AssetResourceTypeAsset:
@@ -133,9 +135,11 @@ func RecordAssetResourceWithTx(tx *gorm.DB, resource *AssetResource) error {
 		return ErrAssetResourceInvalid
 	}
 	if resource.ResourceType == AssetResourceTypeAsset {
-		if err := authorizeAssetParentGroupWithTx(tx, resource); err != nil {
+		group, err := resolveAssetParentGroupWithTx(tx, resource)
+		if err != nil {
 			return err
 		}
+		resource.ParentID = &group.ID
 	}
 	now := time.Now().Unix()
 	resource.CreatedAt = now
@@ -155,7 +159,9 @@ func RecordAssetResourceWithTx(tx *gorm.DB, resource *AssetResource) error {
 	if err != nil {
 		return err
 	}
-	if stored.UserID != resource.UserID || stored.ChannelID != resource.ChannelID ||
+	parentMatches := (stored.ParentID == nil && resource.ParentID == nil) ||
+		(stored.ParentID != nil && resource.ParentID != nil && *stored.ParentID == *resource.ParentID)
+	if !parentMatches || stored.UserID != resource.UserID || stored.ChannelID != resource.ChannelID ||
 		stored.BackendID != resource.BackendID || stored.ProjectName != resource.ProjectName ||
 		stored.ResourceType != resource.ResourceType || stored.ResourceID != resource.ResourceID ||
 		stored.GroupID != resource.GroupID {
@@ -206,16 +212,77 @@ func assetResourceMatchesAccess(resource *AssetResource, access AssetResourceAcc
 		resource.ResourceID == access.ResourceID
 }
 
-func authorizeAssetParentGroupWithTx(tx *gorm.DB, asset *AssetResource) error {
-	_, err := AuthorizeAssetResourceWithTx(tx, AssetResourceAccess{
-		UserID:       asset.UserID,
-		ChannelID:    asset.ChannelID,
-		BackendID:    asset.BackendID,
-		ProjectName:  asset.ProjectName,
-		ResourceType: AssetResourceTypeGroup,
-		ResourceID:   asset.GroupID,
+func resolveAssetParentGroupWithTx(tx *gorm.DB, asset *AssetResource) (*AssetResource, error) {
+	return AuthorizeAssetResourceWithTx(tx, AssetResourceAccess{
+		UserID: asset.UserID, ChannelID: asset.ChannelID,
+		BackendID: asset.BackendID, ProjectName: asset.ProjectName,
+		ResourceType: AssetResourceTypeGroup, ResourceID: asset.GroupID,
 	})
-	return err
+}
+
+func authorizeAssetParentGroupWithTx(tx *gorm.DB, asset *AssetResource) error {
+	if asset.ParentID == nil || *asset.ParentID == 0 {
+		return ErrAssetResourceNotFound
+	}
+	var group AssetResource
+	err := tx.Where(
+		"id = ? AND user_id = ? AND channel_id = ? AND backend_id = ? AND project_name = ? AND resource_type = ?",
+		*asset.ParentID, asset.UserID, asset.ChannelID, asset.BackendID, asset.ProjectName, AssetResourceTypeGroup,
+	).First(&group).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ErrAssetResourceNotFound
+	}
+	if err != nil {
+		return err
+	}
+	access := AssetResourceAccess{
+		UserID: asset.UserID, ChannelID: asset.ChannelID,
+		BackendID: asset.BackendID, ProjectName: asset.ProjectName,
+		ResourceType: AssetResourceTypeGroup, ResourceID: asset.GroupID,
+	}
+	if validateAssetResource(&group) != nil || !assetResourceMatchesAccess(&group, access) {
+		return ErrAssetResourceNotFound
+	}
+	return nil
+}
+
+// ListOwnedAssetResourceIDsBatchWithTx reads at most limit candidate rows by
+// keyset, then applies the same exact ownership checks as explicit ID filters.
+// nextID advances past invalid rows as well, so orphaned historical records
+// cannot stall pagination. Callers must keep using the explicit-input API for
+// user-supplied IDs, which retains the 1000-item anti-abuse limit.
+func ListOwnedAssetResourceIDsBatchWithTx(tx *gorm.DB, scope AssetResourceListScope, resourceType string, afterID uint, limit int) (ids []string, nextID uint, done bool, err error) {
+	ids = make([]string, 0)
+	if tx == nil || scope.UserID <= 0 || scope.ChannelID <= 0 ||
+		strings.TrimSpace(scope.BackendID) == "" || strings.TrimSpace(scope.ProjectName) == "" ||
+		(resourceType != AssetResourceTypeGroup && resourceType != AssetResourceTypeAsset) ||
+		limit <= 0 || limit > maxAssetResourceListInput {
+		return ids, afterID, true, ErrAssetResourceInvalid
+	}
+	query := tx.Where(
+		"user_id = ? AND channel_id = ? AND backend_id = ? AND project_name = ? AND resource_type = ? AND id > ?",
+		scope.UserID, scope.ChannelID, scope.BackendID, scope.ProjectName, resourceType, afterID,
+	)
+	if resourceType == AssetResourceTypeAsset && scope.GroupID != "" {
+		query = query.Where("group_id = ?", scope.GroupID)
+	}
+	var resources []AssetResource
+	if err = query.Order("id").Limit(limit).Find(&resources).Error; err != nil {
+		return make([]string, 0), afterID, true, err
+	}
+	nextID = afterID
+	if len(resources) > 0 {
+		nextID = resources[len(resources)-1].ID
+	}
+	candidates := make([]string, 0, len(resources))
+	for i := range resources {
+		candidates = append(candidates, resources[i].ResourceID)
+	}
+	ids, err = filterOwnedAssetResourceIDsWithTx(tx, scope, resourceType, candidates)
+	if err != nil {
+		return make([]string, 0), nextID, true, err
+	}
+	return ids, nextID, len(resources) < limit, nil
 }
 
 // AssetResourceIDSet is the allow-list applied to upstream List responses.
@@ -273,20 +340,19 @@ func filterOwnedAssetResourceIDsWithTx(tx *gorm.DB, scope AssetResourceListScope
 	if err := query.Find(&resources).Error; err != nil {
 		return nil, err
 	}
-	parentGroups := make(map[string]bool)
+	parentGroups := make(map[uint]string)
 	if resourceType == AssetResourceTypeAsset {
-		parentIDs := make([]string, 0, len(resources))
+		parentIDs := make([]uint, 0, len(resources))
 		for i := range resources {
 			resource := &resources[i]
-			if validateAssetResource(resource) == nil && assetResourceMatchesListScope(resource, scope, resourceType) {
-				parentIDs = append(parentIDs, resource.GroupID)
+			if resource.ParentID != nil && validateAssetResource(resource) == nil && assetResourceMatchesListScope(resource, scope, resourceType) {
+				parentIDs = append(parentIDs, *resource.ParentID)
 			}
 		}
-		parentIDs = normalizeAssetResourceIDs(parentIDs)
 		if len(parentIDs) > 0 {
 			var groups []AssetResource
 			if err := tx.Where(
-				"user_id = ? AND channel_id = ? AND backend_id = ? AND project_name = ? AND resource_type = ? AND resource_id IN ?",
+				"user_id = ? AND channel_id = ? AND backend_id = ? AND project_name = ? AND resource_type = ? AND id IN ?",
 				scope.UserID, scope.ChannelID, scope.BackendID, scope.ProjectName, AssetResourceTypeGroup, parentIDs,
 			).Find(&groups).Error; err != nil {
 				return nil, err
@@ -294,7 +360,7 @@ func filterOwnedAssetResourceIDsWithTx(tx *gorm.DB, scope AssetResourceListScope
 			for i := range groups {
 				group := &groups[i]
 				if validateAssetResource(group) == nil && assetResourceMatchesListScope(group, scope, AssetResourceTypeGroup) {
-					parentGroups[group.ResourceID] = true
+					parentGroups[group.ID] = group.ResourceID
 				}
 			}
 		}
@@ -305,8 +371,10 @@ func filterOwnedAssetResourceIDsWithTx(tx *gorm.DB, scope AssetResourceListScope
 		if validateAssetResource(resource) != nil || !assetResourceMatchesListScope(resource, scope, resourceType) {
 			continue
 		}
-		if resource.ResourceType == AssetResourceTypeAsset && !parentGroups[resource.GroupID] {
-			continue
+		if resource.ResourceType == AssetResourceTypeAsset {
+			if resource.ParentID == nil || parentGroups[*resource.ParentID] != resource.GroupID {
+				continue
+			}
 		}
 		owned[resource.ResourceID] = true
 	}
