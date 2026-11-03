@@ -2,6 +2,8 @@ package controller
 
 import (
 	"encoding/json"
+	"io"
+	"reflect"
 	"strings"
 
 	"github.com/QuantumNous/new-api/model"
@@ -44,7 +46,36 @@ func taskPluginHasAssetOwnershipScope(channelType int, setting *string, otherInf
 	return false
 }
 
+// taskPluginOtherInfoSemanticallyEqual ignores JSON whitespace and object key
+// order without allowing malformed or non-object values to fail open.
+func taskPluginOtherInfoSemanticallyEqual(a, b string) bool {
+	decode := func(raw string) (map[string]any, bool) {
+		decoder := json.NewDecoder(strings.NewReader(raw))
+		decoder.UseNumber()
+		var value map[string]any
+		if err := decoder.Decode(&value); err != nil || value == nil {
+			return nil, false
+		}
+		if err := decoder.Decode(&struct{}{}); err != io.EOF {
+			return nil, false
+		}
+		return value, true
+	}
+	aValue, aOK := decode(a)
+	bValue, bOK := decode(b)
+	return aOK && bOK && reflect.DeepEqual(aValue, bValue)
+}
+
 func channelHasSensitiveChanges(channel *PatchChannel, origin *model.Channel, requestData map[string]any) bool {
+	effectiveType := channel.Type
+	if _, ok := requestData["type"]; !ok {
+		effectiveType = origin.Type
+	}
+	effectiveSetting := channel.Setting
+	if _, ok := requestData["setting"]; !ok {
+		effectiveSetting = origin.Setting
+	}
+
 	if _, ok := requestData["type"]; ok && channel.Type != origin.Type {
 		return true
 	}
@@ -72,11 +103,18 @@ func channelHasSensitiveChanges(channel *PatchChannel, origin *model.Channel, re
 	if _, ok := requestData["settings"]; ok && channel.OtherSettings != origin.OtherSettings {
 		return true
 	}
-	if _, ok := requestData["other_info"]; ok && channel.OtherInfo != origin.OtherInfo &&
-		(origin.Type == 64 || channel.Type == 64 ||
-			taskPluginHasAssetOwnershipScope(origin.Type, origin.Setting, origin.OtherInfo) ||
-			taskPluginHasAssetOwnershipScope(channel.Type, channel.Setting, channel.OtherInfo)) {
-		return true
+	if _, ok := requestData["other_info"]; ok && channel.OtherInfo != origin.OtherInfo {
+		if origin.Type == 64 || effectiveType == 64 {
+			return true
+		}
+		originScoped := taskPluginHasAssetOwnershipScope(origin.Type, origin.Setting, origin.OtherInfo)
+		updatedScoped := taskPluginHasAssetOwnershipScope(effectiveType, effectiveSetting, channel.OtherInfo)
+		if originScoped || updatedScoped {
+			if origin.Type != 61 || effectiveType != 61 ||
+				!taskPluginOtherInfoSemanticallyEqual(origin.OtherInfo, channel.OtherInfo) {
+				return true
+			}
+		}
 	}
 	if _, ok := requestData["key_mode"]; ok && channel.KeyMode != nil {
 		return true

@@ -66,7 +66,7 @@ func TestChannelHasSensitiveChanges(t *testing.T) {
 				updatedType:      64,
 				originOtherInfo:  `{}`,
 				updatedOtherInfo: `{"protocol":"dramart"}`,
-				requestData:      map[string]any{"other_info": `{"protocol":"dramart"}`},
+				requestData:      map[string]any{"type": 64, "other_info": `{"protocol":"dramart"}`},
 				want:             true,
 			},
 			{
@@ -86,6 +86,15 @@ func TestChannelHasSensitiveChanges(t *testing.T) {
 				updatedOtherInfo: `{"protocol":"ark"}`,
 				requestData:      map[string]any{"other_info": `{"protocol":"ark"}`},
 				want:             false,
+			},
+			{
+				name:             "semantic formatting still changes raw VolcAssets state",
+				originType:       64,
+				updatedType:      64,
+				originOtherInfo:  "{\n  \"protocol\": \"ark\"\n}",
+				updatedOtherInfo: `{"protocol":"ark"}`,
+				requestData:      map[string]any{"other_info": `{"protocol":"ark"}`},
+				want:             true,
 			},
 			{
 				name:             "changed on another channel type remains non-sensitive",
@@ -220,6 +229,16 @@ func TestChannelHasSensitiveChanges(t *testing.T) {
 				want:             false,
 			},
 			{
+				name:             "semantic whitespace and key order changes remain ordinary",
+				originType:       61,
+				updatedType:      61,
+				originSetting:    ptr(`{"enforce_asset_ownership":true}`),
+				updatedSetting:   ptr(`{"enforce_asset_ownership":true}`),
+				originOtherInfo:  "{\n  \"backend_id\": \"backend-a\",\n  \"project_name\": \"project-a\"\n}",
+				updatedOtherInfo: `{"project_name":"project-a","backend_id":"backend-a"}`,
+				want:             false,
+			},
+			{
 				name:             "malformed origin setting fails closed",
 				originType:       61,
 				updatedType:      61,
@@ -283,11 +302,26 @@ func TestChannelHasSensitiveChanges(t *testing.T) {
 					Setting:   tt.updatedSetting,
 					OtherInfo: tt.updatedOtherInfo,
 				}}
-				assert.Equal(t, tt.want, channelHasSensitiveChanges(&updated, origin, map[string]any{
+				requestData := map[string]any{
+					"type":       tt.updatedType,
+					"setting":    tt.updatedSetting,
 					"other_info": tt.updatedOtherInfo,
-				}))
+				}
+				assert.Equal(t, tt.want, channelHasSensitiveChanges(&updated, origin, requestData))
 			})
 		}
+	})
+
+	t.Run("setting change", func(t *testing.T) {
+		originSetting := `{"enforce_asset_ownership":true}`
+		updatedSetting := `{"enforce_asset_ownership":false}`
+		scopedOrigin := &model.Channel{Type: 61, Setting: &originSetting}
+		updated := PatchChannel{Channel: *scopedOrigin}
+		updated.Setting = &updatedSetting
+
+		assert.True(t, channelHasSensitiveChanges(&updated, scopedOrigin, map[string]any{
+			"setting": updatedSetting,
+		}))
 	})
 
 	t.Run("key change", func(t *testing.T) {
@@ -431,6 +465,179 @@ export function parseTaskResult() { return {}; }
 			}
 		})
 	}
+}
+
+func TestUpdateChannelAssetOwnershipUsesEffectiveTypeAndSetting(t *testing.T) {
+	setupTaskPluginBindChannelTest(t)
+	const pluginKey = "asset-ownership-omitted"
+	source := `
+export const meta = {apiVersion: 1, key: "asset-ownership-omitted", name: "Asset ownership omitted", version: "1.0.0", author: {name: "Test"}, models: ["doc"], fetchMode: "per_task"};
+export function buildSubmitRequest() { return {}; }
+export function parseSubmitResponse() { return {}; }
+export function buildQueryRequest() { return {}; }
+export function parseTaskResult() { return {}; }
+`
+	_, err := jsplugin.DefaultRegistry.Register(source, jsplugin.Options{})
+	require.NoError(t, err)
+	t.Cleanup(func() { jsplugin.DefaultRegistry.Unregister(pluginKey) })
+	require.NoError(t, authz.SetUserPermissions(2, authz.PermissionsMap{
+		authz.ResourceTaskPlugin: {authz.ActionBind: true},
+	}))
+	require.True(t, authz.Can(2, common.RoleAdminUser, authz.ChannelWrite))
+	require.False(t, authz.Can(2, common.RoleAdminUser, authz.ChannelSensitiveWrite))
+
+	for _, tt := range []struct {
+		name             string
+		setting          string
+		originOtherInfo  string
+		updatedOtherInfo string
+		explicitFields   bool
+		wantAllowed      bool
+	}{
+		{
+			name:             "omitted type and setting cannot add scope",
+			setting:          `{"task_plugin_key":"asset-ownership-omitted"}`,
+			originOtherInfo:  `{"status_reason":"old"}`,
+			updatedOtherInfo: `{"backend_id":"backend-a","project_name":"project-a"}`,
+			wantAllowed:      false,
+		},
+		{
+			name:             "omitted type and setting preserve enforced scope",
+			setting:          `{"task_plugin_key":"asset-ownership-omitted","enforce_asset_ownership":true}`,
+			originOtherInfo:  `{"backend_id":"backend-a","project_name":"project-a"}`,
+			updatedOtherInfo: `{"backend_id":"backend-b","project_name":"project-a"}`,
+			wantAllowed:      false,
+		},
+		{
+			name:             "omitted type and setting fail closed on malformed other_info",
+			setting:          `{"task_plugin_key":"asset-ownership-omitted"}`,
+			originOtherInfo:  `{"status_reason":"old"}`,
+			updatedOtherInfo: `{"backend_id":`,
+			wantAllowed:      false,
+		},
+		{
+			name:             "explicit type and setting cannot add scope",
+			setting:          `{"task_plugin_key":"asset-ownership-omitted"}`,
+			originOtherInfo:  `{"status_reason":"old"}`,
+			updatedOtherInfo: `{"project_name":"project-a"}`,
+			explicitFields:   true,
+			wantAllowed:      false,
+		},
+		{
+			name:             "omitted type and setting keep ordinary patch behavior",
+			setting:          `{"task_plugin_key":"asset-ownership-omitted"}`,
+			originOtherInfo:  `{"status_reason":"old"}`,
+			updatedOtherInfo: `{"status_reason":"new"}`,
+			wantAllowed:      true,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			baseURL := "https://example.com"
+			channel := model.Channel{
+				Type:      61,
+				Status:    common.ChannelStatusEnabled,
+				Name:      "existing-plugin",
+				Models:    "doc",
+				Group:     "default",
+				Key:       "sk",
+				BaseURL:   &baseURL,
+				Setting:   &tt.setting,
+				OtherInfo: tt.originOtherInfo,
+			}
+			require.NoError(t, channel.Insert())
+			var before model.Channel
+			require.NoError(t, model.DB.First(&before, channel.Id).Error)
+
+			requestData := map[string]any{
+				"id":         channel.Id,
+				"name":       "renamed-plugin",
+				"key":        "sk",
+				"models":     "doc",
+				"group":      "default",
+				"base_url":   baseURL,
+				"other_info": tt.updatedOtherInfo,
+			}
+			if tt.explicitFields {
+				requestData["type"] = 61
+				requestData["setting"] = tt.setting
+			}
+			payload, err := common.Marshal(requestData)
+			require.NoError(t, err)
+			recorder := putUpdateChannel(t, 2, common.RoleAdminUser, string(payload))
+
+			var persisted model.Channel
+			require.NoError(t, model.DB.First(&persisted, channel.Id).Error)
+			if tt.wantAllowed {
+				require.Contains(t, recorder.Body.String(), `"success":true`, recorder.Body.String())
+				assert.Equal(t, "renamed-plugin", persisted.Name)
+				assert.Equal(t, tt.updatedOtherInfo, persisted.OtherInfo)
+				assert.Equal(t, 61, persisted.Type)
+				assert.Equal(t, tt.setting, *persisted.Setting)
+			} else {
+				assert.Contains(t, recorder.Body.String(), "Unauthorized, insufficient privileges", recorder.Body.String())
+				assert.Contains(t, recorder.Body.String(), `"success":false`, recorder.Body.String())
+				assert.Equal(t, before, persisted, "a rejected request must not change the database row")
+			}
+		})
+	}
+}
+
+func TestUpdateChannelScopedAssetOwnershipAllowsSemanticOtherInfoFormatting(t *testing.T) {
+	setupTaskPluginBindChannelTest(t)
+	const pluginKey = "asset-ownership-semantic"
+	source := `
+export const meta = {apiVersion: 1, key: "asset-ownership-semantic", name: "Asset ownership semantic", version: "1.0.0", author: {name: "Test"}, models: ["doc"], fetchMode: "per_task"};
+export function buildSubmitRequest() { return {}; }
+export function parseSubmitResponse() { return {}; }
+export function buildQueryRequest() { return {}; }
+export function parseTaskResult() { return {}; }
+`
+	_, err := jsplugin.DefaultRegistry.Register(source, jsplugin.Options{})
+	require.NoError(t, err)
+	t.Cleanup(func() { jsplugin.DefaultRegistry.Unregister(pluginKey) })
+	require.NoError(t, authz.SetUserPermissions(2, authz.PermissionsMap{
+		authz.ResourceTaskPlugin: {authz.ActionBind: true},
+	}))
+	require.True(t, authz.Can(2, common.RoleAdminUser, authz.ChannelWrite))
+	require.False(t, authz.Can(2, common.RoleAdminUser, authz.ChannelSensitiveWrite))
+
+	baseURL := "https://example.com"
+	setting := `{"task_plugin_key":"asset-ownership-semantic","enforce_asset_ownership":true}`
+	originOtherInfo := "{\n  \"backend_id\": \"backend-a\",\n  \"project_name\": \"project-a\"\n}"
+	updatedOtherInfo := `{"project_name":"project-a","backend_id":"backend-a"}`
+	channel := model.Channel{
+		Type:      61,
+		Status:    common.ChannelStatusEnabled,
+		Name:      "existing-plugin",
+		Models:    "doc",
+		Group:     "default",
+		Key:       "sk",
+		BaseURL:   &baseURL,
+		Setting:   &setting,
+		OtherInfo: originOtherInfo,
+	}
+	require.NoError(t, channel.Insert())
+	payload, err := common.Marshal(map[string]any{
+		"id":         channel.Id,
+		"name":       "renamed-plugin",
+		"key":        "sk",
+		"models":     "doc",
+		"group":      "default",
+		"base_url":   baseURL,
+		"other_info": updatedOtherInfo,
+	})
+	require.NoError(t, err)
+
+	recorder := putUpdateChannel(t, 2, common.RoleAdminUser, string(payload))
+
+	require.Contains(t, recorder.Body.String(), `"success":true`, recorder.Body.String())
+	var persisted model.Channel
+	require.NoError(t, model.DB.First(&persisted, channel.Id).Error)
+	assert.Equal(t, "renamed-plugin", persisted.Name)
+	assert.Equal(t, updatedOtherInfo, persisted.OtherInfo)
+	assert.Equal(t, 61, persisted.Type)
+	require.NotNil(t, persisted.Setting)
+	assert.Equal(t, setting, *persisted.Setting)
 }
 
 func TestClearChannelReadOnlyFields(t *testing.T) {
