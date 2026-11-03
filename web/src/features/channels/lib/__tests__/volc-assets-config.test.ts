@@ -18,6 +18,10 @@ For commercial licensing, please contact support@quantumnous.com
 */
 import { describe, expect, test } from 'vitest'
 
+import en from '@/i18n/locales/en.json'
+import zh from '@/i18n/locales/zh.json'
+import { STATIC_I18N_KEYS } from '@/i18n/static-keys'
+
 import {
   CHANNEL_PROVIDER_PRESENTATION,
   CHANNEL_TYPE_OPTIONS,
@@ -31,9 +35,15 @@ import {
   getChannelTypeConfig,
   getChannelTypeHints,
 } from '../channel-type-config'
+import { getChannelTypeIcon } from '../channel-utils'
 
 const channelTypeName = (type: number) =>
   CHANNEL_TYPES[type as keyof typeof CHANNEL_TYPES]
+
+const descriptionKey = 'Connect to Volcengine Ark and Dramart asset services'
+const baseUrlHint =
+  'Leave empty to use https://open.volcengineapi.com (Ark) or https://dramart.volcengine-api.com (Dramart)'
+const keyHint = 'Format: Access Key ID|Secret Access Key'
 
 describe('VolcAssets channel configuration', () => {
   test('registers type 64 without changing vLLM or SGLang', () => {
@@ -53,6 +63,30 @@ describe('VolcAssets channel configuration', () => {
     expect(CHANNEL_PROVIDER_PRESENTATION[CHANNEL_TYPE_VOLC_ASSETS]).toEqual({
       descriptionKey: 'Connect to Volcengine Ark and Dramart asset services',
     })
+  })
+
+  test('registers dynamic labels and hints for translation', () => {
+    expect(STATIC_I18N_KEYS).toEqual(
+      expect.arrayContaining([descriptionKey, baseUrlHint, keyHint])
+    )
+    expect(en.translation).toMatchObject({
+      [descriptionKey]: descriptionKey,
+      [baseUrlHint]: baseUrlHint,
+      [keyHint]: keyHint,
+    })
+    expect(zh.translation).toMatchObject({
+      [descriptionKey]: '接入火山方舟与 Dramart 资产服务',
+      [baseUrlHint]:
+        '留空则使用 https://open.volcengineapi.com（Ark）或 https://dramart.volcengine-api.com（Dramart）',
+      [keyHint]: '格式：Access Key ID|Secret Access Key',
+    })
+  })
+
+  test('uses the existing Volcengine icon consistently', () => {
+    expect(getChannelTypeIcon(CHANNEL_TYPE_VOLC_ASSETS)).toBe('Volcengine')
+    expect(getChannelTypeConfig(CHANNEL_TYPE_VOLC_ASSETS).icon).toBe(
+      getChannelTypeIcon(CHANNEL_TYPE_VOLC_ASSETS)
+    )
   })
 
   test('provides credential and protocol-specific base URL hints', () => {

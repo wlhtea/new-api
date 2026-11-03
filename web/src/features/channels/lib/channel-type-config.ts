@@ -53,7 +53,7 @@ export const CHANNEL_TYPE_CONFIGS: Record<number, ChannelTypeConfig> = {
   [CHANNEL_TYPE_VOLC_ASSETS]: {
     id: CHANNEL_TYPE_VOLC_ASSETS,
     name: CHANNEL_TYPES[CHANNEL_TYPE_VOLC_ASSETS],
-    icon: 'VolcEngine',
+    icon: 'Volcengine',
     hints: {
       baseUrl:
         'Leave empty to use https://open.volcengineapi.com (Ark) or https://dramart.volcengine-api.com (Dramart)',

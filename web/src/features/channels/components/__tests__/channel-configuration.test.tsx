@@ -46,6 +46,7 @@ import {
   CHANNEL_TYPE_OLLAMA,
   CHANNEL_TYPE_SGLANG,
   CHANNEL_TYPE_VLLM,
+  CHANNEL_TYPE_VOLC_ASSETS,
 } from '../../constants'
 import { channelSchema, type Channel } from '../../types'
 import { ChannelPluginExtensions } from '../channel-plugin-extensions'
@@ -296,6 +297,12 @@ test.each([
     label: /^Base URL/,
     url: 'SGLang server address, without /v1',
     savedUrl: 'http://localhost:30000',
+  },
+  {
+    type: CHANNEL_TYPE_VOLC_ASSETS,
+    label: /^Base URL/,
+    url: 'Leave empty to use https://open.volcengineapi.com (Ark) or https://dramart.volcengine-api.com (Dramart)',
+    savedUrl: 'https://dramart.volcengine-api.com',
   },
 ])(
   'editing type $type keeps the URL placeholder out of the saved address',

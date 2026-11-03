@@ -146,6 +146,7 @@ import {
   CHANNEL_TYPE_TASK_PLUGIN,
   CHANNEL_TYPE_VLLM,
   CHANNEL_TYPE_SGLANG,
+  CHANNEL_TYPE_VOLC_ASSETS,
   CHANNEL_TYPE_WARNINGS,
   ERROR_MESSAGES,
   FIELD_PASSTHROUGH_TYPES,
@@ -585,9 +586,11 @@ export function ChannelMutateDrawer({
   const keyMode = formValues.key_mode
   const currentGroups = formValues.group
   const currentType = formValues.type
-  const baseUrlPlaceholder = [CHANNEL_TYPE_VLLM, CHANNEL_TYPE_SGLANG].includes(
-    currentType
-  )
+  const baseUrlPlaceholder = [
+    CHANNEL_TYPE_VLLM,
+    CHANNEL_TYPE_SGLANG,
+    CHANNEL_TYPE_VOLC_ASSETS,
+  ].includes(currentType)
     ? t(
         getChannelTypeConfig(currentType).hints?.baseUrl ||
           FIELD_PLACEHOLDERS.BASE_URL

@@ -93,6 +93,9 @@ export const STATIC_I18N_KEYS = [
   'Connect to self-hosted models served by vLLM',
   'vLLM server address, without /v1',
   'vLLM API key, or EMPTY if authentication is disabled',
+  'Connect to Volcengine Ark and Dramart asset services',
+  'Leave empty to use https://open.volcengineapi.com (Ark) or https://dramart.volcengine-api.com (Dramart)',
+  'Format: Access Key ID|Secret Access Key',
 
   'Price per image',
   'Per image',
