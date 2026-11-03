@@ -2,6 +2,7 @@ package volcasset
 
 import (
 	"net/http"
+	"net/url"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -42,6 +43,83 @@ func TestSignRejectsInvalidRequestContract(t *testing.T) {
 			cfg := signConfigForFixture(fixture, fixtureNow(t, req))
 			tt.mutate(req, &cfg)
 			require.Error(t, SignRequest(req, body, cfg))
+		})
+	}
+}
+
+func TestSignRejectsNilRequest(t *testing.T) {
+	var err error
+	require.NotPanics(t, func() {
+		err = SignRequest(nil, nil, SignConfig{})
+	})
+	require.Error(t, err)
+}
+
+func TestSignRejectsReservedSignedHeaders(t *testing.T) {
+	fixture := loadSigningFixture(t, "../../tests/fixtures/volcassets/dramart/signing-requests.json")
+	for _, reserved := range []string{"authorization", "content-length"} {
+		t.Run(reserved, func(t *testing.T) {
+			req, body := fixtureRequest(t, fixture, 0)
+			cfg := signConfigForFixture(fixture, fixtureNow(t, req))
+			req.Header.Set("Authorization", "stale")
+			req.Header.Set("Content-Length", "999")
+			cfg.SignedHeaders = []string{"content-type", "host", "x-content-sha256", "x-date"}
+			if reserved == "authorization" {
+				cfg.SignedHeaders = []string{"authorization", "content-type", "host", "x-content-sha256", "x-date"}
+			} else {
+				cfg.SignedHeaders = []string{"content-length", "content-type", "host", "x-content-sha256", "x-date"}
+			}
+			require.ErrorContains(t, SignRequest(req, body, cfg), "signed header \""+reserved+"\" is not allowed")
+		})
+	}
+}
+
+func TestSignFailureLeavesRequestUnchanged(t *testing.T) {
+	fixture := loadSigningFixture(t, "../../tests/fixtures/volcassets/dramart/signing-requests.json")
+	tests := []struct {
+		name   string
+		mutate func(req *http.Request, cfg *SignConfig)
+	}{
+		{name: "invalid method", mutate: func(req *http.Request, _ *SignConfig) { req.Method = http.MethodGet }},
+		{name: "wrong version", mutate: func(req *http.Request, _ *SignConfig) {
+			req.URL.RawQuery = "Action=ArkListAssets&Version=1999-01-01"
+		}},
+		{name: "reserved header", mutate: func(_ *http.Request, cfg *SignConfig) {
+			cfg.SignedHeaders = []string{"authorization", "content-type", "host", "x-content-sha256", "x-date"}
+		}},
+		{name: "missing additional header", mutate: func(req *http.Request, cfg *SignConfig) {
+			req.Header.Del("X-Custom")
+			cfg.SignedHeaders = []string{"content-type", "host", "x-content-sha256", "x-custom", "x-date"}
+		}},
+		{name: "nil URL", mutate: func(req *http.Request, _ *SignConfig) { req.URL = nil }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req, body := fixtureRequest(t, fixture, 0)
+			cfg := signConfigForFixture(fixture, fixtureNow(t, req))
+			req.Header.Set("X-Date", "19990101T000000Z")
+			req.Header.Set("X-Content-Sha256", "stale")
+			req.Header.Set("Authorization", "stale")
+			req.Header.Set("X-Custom", "  keep  ")
+			tt.mutate(req, &cfg)
+			originalHeader := req.Header.Clone()
+			originalHost, originalMethod := req.Host, req.Method
+			originalBody := append([]byte(nil), body...)
+			var originalURL *url.URL
+			if req.URL != nil {
+				copy := *req.URL
+				originalURL = &copy
+			}
+			require.Error(t, SignRequest(req, body, cfg))
+			require.Equal(t, originalHeader, req.Header)
+			require.Equal(t, originalHost, req.Host)
+			require.Equal(t, originalMethod, req.Method)
+			require.Equal(t, originalBody, body)
+			if originalURL == nil {
+				require.Nil(t, req.URL)
+			} else {
+				require.Equal(t, *originalURL, *req.URL)
+			}
 		})
 	}
 }

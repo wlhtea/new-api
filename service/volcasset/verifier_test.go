@@ -112,6 +112,60 @@ func TestVerifyIndependentArkReference(t *testing.T) {
 		verifyConfigForFixture(fixture, fixtureNow(t, req))))
 }
 
+func TestCanonicalRequestHostMatchesOfficialSDK(t *testing.T) {
+	fixture := loadSigningFixture(t, "../../tests/fixtures/volcassets/dramart/signing-requests.json")
+	tests := []struct {
+		name, scheme, host, want string
+	}{
+		{name: "http default 80", scheme: "http", host: "example.com:80", want: "example.com"},
+		{name: "https default 443", scheme: "https", host: "example.com:443", want: "example.com"},
+		{name: "http 443 also stripped", scheme: "http", host: "example.com:443", want: "example.com"},
+		{name: "https 80 also stripped", scheme: "https", host: "example.com:80", want: "example.com"},
+		{name: "http nondefault", scheme: "http", host: "example.com:8080", want: "example.com:8080"},
+		{name: "https nondefault", scheme: "https", host: "example.com:8443", want: "example.com:8443"},
+		{name: "IPv6 literal", scheme: "https", host: "[2001:db8::1]", want: "[2001:db8::1]"},
+		{name: "IPv6 http 80 official behavior", scheme: "http", host: "[2001:db8::1]:80", want: "[2001:db8::1]:80"},
+		{name: "IPv6 https 443 official behavior", scheme: "https", host: "[2001:db8::1]:443", want: "[2001:db8::1]:443"},
+		{name: "IPv6 nondefault", scheme: "https", host: "[2001:db8::1]:8443", want: "[2001:db8::1]:8443"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req, body := fixtureRequest(t, fixture, 0)
+			req.Host = tt.host
+			req.URL.Scheme = tt.scheme
+			req.URL.Host = tt.host
+			canonical, err := canonicalRequest(req, sha256Hex(body), []string{"content-type", "host", "x-content-sha256", "x-date"})
+			require.NoError(t, err)
+			parts := strings.Split(canonical, "\n")
+			require.Greater(t, len(parts), 4)
+			require.Equal(t, "host:"+tt.want, parts[4])
+		})
+	}
+}
+
+const officialArkCanonicalQuery = "Action=CreateAsset&Version=2024-01-01&dup=space%20value&dup=a%2Bb&dup=~&dup=A&encoded%20key=x%2Fy&plus=a%20b&z=last"
+const legacyRawPlusArkAuthorization = "HMAC-SHA256 Credential=FAKEAK0000ARK00INDEPENDENT0000001/20260102/cn-beijing/ark/request, SignedHeaders=content-type;host;x-content-sha256;x-custom;x-date, Signature=b52d2d6477160bec28cd374e16c16f0ea3aa60f40530adff4dece4e264775a66"
+
+func TestIndependentArkQueryMatchesOfficialSDK(t *testing.T) {
+	fixture := loadSigningFixture(t, "../../tests/fixtures/volcassets/ark/signing-request.json")
+	req, body := fixtureRequest(t, fixture, 0)
+	canonical, err := canonicalRequest(req, sha256Hex(body), []string{"content-type", "host", "x-content-sha256", "x-custom", "x-date"})
+	require.NoError(t, err)
+	parts := strings.Split(canonical, "\n")
+	require.Greater(t, len(parts), 2)
+	require.Equal(t, officialArkCanonicalQuery, parts[2])
+	require.NotContains(t, parts[2], "plus=a%2Bb")
+}
+
+func TestIndependentArkRejectsLegacyRawPlusSignature(t *testing.T) {
+	fixture := loadSigningFixture(t, "../../tests/fixtures/volcassets/ark/signing-request.json")
+	req, body := fixtureRequest(t, fixture, 0)
+	auth, err := ParseAuthorization(legacyRawPlusArkAuthorization)
+	require.NoError(t, err)
+	require.Error(t, VerifyRequest(req, body, auth, fixture.FakeCredentials.SecretKey,
+		verifyConfigForFixture(fixture, fixtureNow(t, req))))
+}
+
 func signConfigForFixture(fixture signingFixture, now time.Time) SignConfig {
 	return SignConfig{
 		AccessKey: fixture.FakeCredentials.AccessKey,
@@ -238,6 +292,28 @@ func TestVerifyEnforcesSignedRequestContract(t *testing.T) {
 			tt.mutate(req, body, &auth, &cfg)
 			resignForContractTest(req, body, &auth, fixture.FakeCredentials.SecretKey)
 			require.Error(t, VerifyRequest(req, body, auth, fixture.FakeCredentials.SecretKey, cfg))
+		})
+	}
+}
+
+func TestVerifyRejectsReservedSignedHeaders(t *testing.T) {
+	fixture := loadSigningFixture(t, "../../tests/fixtures/volcassets/dramart/signing-requests.json")
+	for _, reserved := range []string{"authorization", "content-length"} {
+		t.Run(reserved, func(t *testing.T) {
+			req, body := fixtureRequest(t, fixture, 0)
+			now := fixtureNow(t, req)
+			require.NoError(t, SignRequest(req, body, signConfigForFixture(fixture, now)))
+			auth, err := ParseAuthorization(req.Header.Get("Authorization"))
+			require.NoError(t, err)
+			if reserved == "authorization" {
+				auth.SignedHeaders = []string{"authorization", "content-type", "host", "x-content-sha256", "x-date"}
+			} else {
+				req.Header.Set("Content-Length", "999")
+				auth.SignedHeaders = []string{"content-length", "content-type", "host", "x-content-sha256", "x-date"}
+			}
+			resignForContractTest(req, body, &auth, fixture.FakeCredentials.SecretKey)
+			require.ErrorContains(t, VerifyRequest(req, body, auth, fixture.FakeCredentials.SecretKey,
+				verifyConfigForFixture(fixture, now)), "signed header \""+reserved+"\" is not allowed")
 		})
 	}
 }

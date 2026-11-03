@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"sort"
 	"strings"
 	"time"
 )
@@ -79,19 +78,8 @@ func validateRequestContract(req *http.Request, bodyHash string, auth Authorizat
 	if req.URL.Path != "/" || req.Host == "" {
 		return fmt.Errorf("Volcengine signing requires the root path and an explicit host")
 	}
-	query, err := parseRawQuery(req.URL.RawQuery)
-	if err != nil {
-		return fmt.Errorf("invalid raw query: %w", err)
-	}
-	var actions, versions []string
-	for _, parameter := range query {
-		switch parameter.key {
-		case "Action":
-			actions = append(actions, parameter.value)
-		case "Version":
-			versions = append(versions, parameter.value)
-		}
-	}
+	query := req.URL.Query()
+	actions, versions := query["Action"], query["Version"]
 	if len(actions) != 1 || actions[0] == "" {
 		return fmt.Errorf("exactly one non-empty Action query parameter is required")
 	}
@@ -141,90 +129,35 @@ func validateRequestContract(req *http.Request, bodyHash string, auth Authorizat
 	return nil
 }
 
-type queryParameter struct {
-	key, value               string
-	encodedKey, encodedValue string
-}
-
-func parseRawQuery(rawQuery string) ([]queryParameter, error) {
-	if rawQuery == "" {
-		return nil, nil
-	}
-	parts := strings.Split(rawQuery, "&")
-	parameters := make([]queryParameter, 0, len(parts))
-	for _, part := range parts {
-		if part == "" {
-			return nil, fmt.Errorf("empty query component")
-		}
-		rawKey, rawValue, _ := strings.Cut(part, "=")
-		key, err := url.PathUnescape(rawKey)
-		if err != nil {
-			return nil, err
-		}
-		value, err := url.PathUnescape(rawValue)
-		if err != nil {
-			return nil, err
-		}
-		parameters = append(parameters, queryParameter{
-			key: key, value: value,
-			encodedKey: rfc3986Encode(key), encodedValue: rfc3986Encode(value),
-		})
-	}
-	return parameters, nil
-}
-
-func rfc3986Encode(value string) string {
-	const hexDigits = "0123456789ABCDEF"
-	var encoded strings.Builder
-	for _, b := range []byte(value) {
-		if b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' ||
-			b == '-' || b == '.' || b == '_' || b == '~' {
-			encoded.WriteByte(b)
-			continue
-		}
-		encoded.WriteByte('%')
-		encoded.WriteByte(hexDigits[b>>4])
-		encoded.WriteByte(hexDigits[b&15])
-	}
-	return encoded.String()
-}
-
-func canonicalQuery(parameters []queryParameter) string {
-	ordered := append([]queryParameter(nil), parameters...)
-	sort.SliceStable(ordered, func(i, j int) bool {
-		if ordered[i].encodedKey == ordered[j].encodedKey {
-			return ordered[i].encodedValue < ordered[j].encodedValue
-		}
-		return ordered[i].encodedKey < ordered[j].encodedKey
-	})
-	parts := make([]string, len(ordered))
-	for i, parameter := range ordered {
-		parts[i] = parameter.encodedKey + "=" + parameter.encodedValue
-	}
-	return strings.Join(parts, "&")
+func canonicalQuery(query url.Values) string {
+	return strings.ReplaceAll(query.Encode(), "+", "%20")
 }
 
 func canonicalRequest(req *http.Request, bodyHash string, signedHeaders []string) (string, error) {
-	parameters, err := parseRawQuery(req.URL.RawQuery)
-	if err != nil {
-		return "", fmt.Errorf("invalid raw query: %w", err)
-	}
 	var canonicalHeaders strings.Builder
 	for _, name := range signedHeaders {
 		value := req.Header.Get(name)
 		if name == "host" {
 			value = req.Host
 		}
+		value = strings.TrimSpace(value)
+		if name == "host" && strings.Contains(value, ":") {
+			split := strings.Split(value, ":")
+			port := split[1]
+			if port == "80" || port == "443" {
+				value = split[0]
+			}
+		}
 		canonicalHeaders.WriteString(name)
 		canonicalHeaders.WriteByte(':')
-		canonicalHeaders.WriteString(strings.TrimSpace(value))
+		canonicalHeaders.WriteString(value)
 		canonicalHeaders.WriteByte('\n')
 	}
 	signedHeaderList := strings.Join(signedHeaders, ";")
 	return strings.Join([]string{
 		req.Method,
 		req.URL.Path,
-		canonicalQuery(parameters),
+		canonicalQuery(req.URL.Query()),
 		canonicalHeaders.String(),
 		signedHeaderList,
 		bodyHash,
@@ -257,6 +190,9 @@ func validateSignedHeaders(signedHeaders []string) error {
 	for i, name := range signedHeaders {
 		if name == "" || name != strings.ToLower(name) || i > 0 && signedHeaders[i-1] >= name {
 			return fmt.Errorf("signed headers must be unique, lowercase, and sorted")
+		}
+		if name == "authorization" || name == "content-length" {
+			return fmt.Errorf("signed header %q is not allowed", name)
 		}
 	}
 	return nil
