@@ -41,6 +41,15 @@ func accessForAssetResource(resource *AssetResource) AssetResourceAccess {
 	}
 }
 
+func listScopeForAssetResource(resource *AssetResource) AssetResourceListScope {
+	return AssetResourceListScope{
+		UserID:      resource.UserID,
+		ChannelID:   resource.ChannelID,
+		BackendID:   resource.BackendID,
+		ProjectName: resource.ProjectName,
+	}
+}
+
 func TestAssetResourceMigrationIsIdempotentAndUnique(t *testing.T) {
 	db := openAssetResourceTestDB(t)
 	require.NoError(t, db.AutoMigrate(&AssetResource{}))
@@ -335,17 +344,17 @@ func TestAssetResourceListFiltersOwnershipAndEmptyInputs(t *testing.T) {
 
 	groupInputs := []string{"group-1", "group-2", "group-3", "missing", "group-1", ""}
 	assetInputs := []string{"asset-1", "asset-2", "asset-3", "missing", "asset-1", ""}
-	owned, err := FilterOwnedAssetResourceIDsWithTx(db, 1, groupInputs, assetInputs)
+	owned, err := FilterOwnedAssetResourceIDsWithTx(db, listScopeForAssetResource(firstGroup), groupInputs, assetInputs)
 	require.NoError(t, err)
-	require.Equal(t, []string{"group-1", "group-2"}, owned.GroupIDs)
-	require.Equal(t, []string{"asset-1", "asset-2"}, owned.AssetIDs)
+	require.Equal(t, []string{"group-1"}, owned.GroupIDs)
+	require.Equal(t, []string{"asset-1"}, owned.AssetIDs)
 
-	foreign, err := FilterOwnedAssetResourceIDsWithTx(db, 2, groupInputs, assetInputs)
+	foreign, err := FilterOwnedAssetResourceIDsWithTx(db, listScopeForAssetResource(foreignGroup), groupInputs, assetInputs)
 	require.NoError(t, err)
 	require.Equal(t, []string{"group-3"}, foreign.GroupIDs)
 	require.Equal(t, []string{"asset-3"}, foreign.AssetIDs)
 
-	empty, err := FilterOwnedAssetResourceIDsWithTx(db, 1, nil, []string{})
+	empty, err := FilterOwnedAssetResourceIDsWithTx(db, listScopeForAssetResource(firstGroup), nil, []string{})
 	require.NoError(t, err)
 	require.NotNil(t, empty.GroupIDs)
 	require.NotNil(t, empty.AssetIDs)
@@ -353,7 +362,7 @@ func TestAssetResourceListFiltersOwnershipAndEmptyInputs(t *testing.T) {
 	require.Empty(t, empty.AssetIDs)
 
 	require.NoError(t, db.Delete(&AssetResource{}, secondGroup.ID).Error)
-	afterDelete, err := FilterOwnedAssetResourceIDsWithTx(db, 1, groupInputs, assetInputs)
+	afterDelete, err := FilterOwnedAssetResourceIDsWithTx(db, listScopeForAssetResource(firstGroup), groupInputs, assetInputs)
 	require.NoError(t, err)
 	require.Equal(t, []string{"group-1"}, afterDelete.GroupIDs)
 	require.Equal(t, []string{"asset-1"}, afterDelete.AssetIDs, "orphan assets must be filtered out")
@@ -417,7 +426,7 @@ func TestAssetResourceFailuresFailClosed(t *testing.T) {
 		})
 		require.Error(t, err)
 		require.Zero(t, channelID)
-		owned, err := FilterOwnedAssetResourceIDsWithTx(db, group.UserID, []string{group.ResourceID}, []string{"asset-1"})
+		owned, err := FilterOwnedAssetResourceIDsWithTx(db, listScopeForAssetResource(group), []string{group.ResourceID}, []string{"asset-1"})
 		require.Error(t, err)
 		require.Empty(t, owned.GroupIDs)
 		require.Empty(t, owned.AssetIDs)

@@ -12,6 +12,8 @@ import (
 const (
 	AssetResourceTypeGroup = "group"
 	AssetResourceTypeAsset = "asset"
+
+	maxAssetResourceListInput = 1000
 )
 
 var (
@@ -108,10 +110,20 @@ func ResolveAssetCreateChannelWithTx(tx *gorm.DB, scope AssetCreateScope) (int, 
 	if err := query.Order("id").Limit(2).Find(&groups).Error; err != nil {
 		return 0, err
 	}
-	if len(groups) != 1 || validateAssetResource(&groups[0]) != nil {
+	if len(groups) != 1 || validateAssetResource(&groups[0]) != nil || !assetResourceMatchesCreateScope(&groups[0], scope) {
 		return 0, ErrAssetResourceNotFound
 	}
 	return groups[0].ChannelID, nil
+}
+
+func assetResourceMatchesCreateScope(resource *AssetResource, scope AssetCreateScope) bool {
+	return resource.UserID == scope.UserID &&
+		(scope.ChannelID == 0 || resource.ChannelID == scope.ChannelID) &&
+		resource.BackendID == scope.BackendID &&
+		resource.ProjectName == scope.ProjectName &&
+		resource.ResourceType == AssetResourceTypeGroup &&
+		resource.ResourceID == scope.GroupID &&
+		resource.GroupID == ""
 }
 
 // RecordAssetResourceWithTx persists ownership only after the caller's
@@ -132,27 +144,24 @@ func RecordAssetResourceWithTx(tx *gorm.DB, resource *AssetResource) error {
 	if result.Error != nil {
 		return result.Error
 	}
-	if result.RowsAffected == 0 {
-		var stored AssetResource
-		err := tx.Where(
-			"channel_id = ? AND resource_type = ? AND resource_id = ?",
-			resource.ChannelID, resource.ResourceType, resource.ResourceID,
-		).First(&stored).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ErrAssetResourceConflict
-		}
-		if err != nil {
-			return err
-		}
-		if stored.UserID != resource.UserID || stored.ChannelID != resource.ChannelID ||
-			stored.BackendID != resource.BackendID || stored.ProjectName != resource.ProjectName ||
-			stored.ResourceType != resource.ResourceType || stored.ResourceID != resource.ResourceID ||
-			stored.GroupID != resource.GroupID {
-			return ErrAssetResourceConflict
-		}
-		*resource = stored
-		return nil
+	var stored AssetResource
+	err := tx.Where(
+		"channel_id = ? AND resource_type = ? AND resource_id = ?",
+		resource.ChannelID, resource.ResourceType, resource.ResourceID,
+	).First(&stored).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ErrAssetResourceConflict
 	}
+	if err != nil {
+		return err
+	}
+	if stored.UserID != resource.UserID || stored.ChannelID != resource.ChannelID ||
+		stored.BackendID != resource.BackendID || stored.ProjectName != resource.ProjectName ||
+		stored.ResourceType != resource.ResourceType || stored.ResourceID != resource.ResourceID ||
+		stored.GroupID != resource.GroupID {
+		return ErrAssetResourceConflict
+	}
+	*resource = stored
 	return nil
 }
 
@@ -177,7 +186,7 @@ func AuthorizeAssetResourceWithTx(tx *gorm.DB, access AssetResourceAccess) (*Ass
 	if err != nil {
 		return nil, err
 	}
-	if validateAssetResource(&resource) != nil {
+	if validateAssetResource(&resource) != nil || !assetResourceMatchesAccess(&resource, access) {
 		return nil, ErrAssetResourceNotFound
 	}
 	if resource.ResourceType == AssetResourceTypeAsset {
@@ -186,6 +195,15 @@ func AuthorizeAssetResourceWithTx(tx *gorm.DB, access AssetResourceAccess) (*Ass
 		}
 	}
 	return &resource, nil
+}
+
+func assetResourceMatchesAccess(resource *AssetResource, access AssetResourceAccess) bool {
+	return resource.UserID == access.UserID &&
+		resource.ChannelID == access.ChannelID &&
+		resource.BackendID == access.BackendID &&
+		resource.ProjectName == access.ProjectName &&
+		resource.ResourceType == access.ResourceType &&
+		resource.ResourceID == access.ResourceID
 }
 
 func authorizeAssetParentGroupWithTx(tx *gorm.DB, asset *AssetResource) error {
@@ -207,52 +225,88 @@ type AssetResourceIDSet struct {
 	AssetIDs []string
 }
 
+// AssetResourceListScope identifies the exact upstream List scope. GroupID
+// optionally restricts asset results to one parent group.
+type AssetResourceListScope struct {
+	UserID      int
+	ChannelID   int
+	BackendID   string
+	ProjectName string
+	GroupID     string
+}
+
 // FilterOwnedAssetResourceIDsWithTx filters caller-supplied upstream IDs down
-// to valid records owned by userID. Input order is preserved and duplicates
-// are removed; orphan and malformed records are excluded.
-func FilterOwnedAssetResourceIDsWithTx(tx *gorm.DB, userID int, groupIDs, assetIDs []string) (AssetResourceIDSet, error) {
+// to valid records in scope. Input order is preserved and duplicates are
+// removed; orphan and malformed records are excluded.
+func FilterOwnedAssetResourceIDsWithTx(tx *gorm.DB, scope AssetResourceListScope, groupIDs, assetIDs []string) (AssetResourceIDSet, error) {
 	result := AssetResourceIDSet{GroupIDs: make([]string, 0), AssetIDs: make([]string, 0)}
-	if tx == nil || userID <= 0 {
+	if tx == nil || scope.UserID <= 0 || scope.ChannelID <= 0 ||
+		strings.TrimSpace(scope.BackendID) == "" || strings.TrimSpace(scope.ProjectName) == "" ||
+		len(groupIDs)+len(assetIDs) > maxAssetResourceListInput {
 		return result, ErrAssetResourceInvalid
 	}
 	var err error
-	result.GroupIDs, err = filterOwnedAssetResourceIDsWithTx(tx, userID, AssetResourceTypeGroup, groupIDs)
+	result.GroupIDs, err = filterOwnedAssetResourceIDsWithTx(tx, scope, AssetResourceTypeGroup, groupIDs)
 	if err != nil {
 		return AssetResourceIDSet{GroupIDs: make([]string, 0), AssetIDs: make([]string, 0)}, err
 	}
-	result.AssetIDs, err = filterOwnedAssetResourceIDsWithTx(tx, userID, AssetResourceTypeAsset, assetIDs)
+	result.AssetIDs, err = filterOwnedAssetResourceIDsWithTx(tx, scope, AssetResourceTypeAsset, assetIDs)
 	if err != nil {
 		return AssetResourceIDSet{GroupIDs: make([]string, 0), AssetIDs: make([]string, 0)}, err
 	}
 	return result, nil
 }
 
-func filterOwnedAssetResourceIDsWithTx(tx *gorm.DB, userID int, resourceType string, input []string) ([]string, error) {
+func filterOwnedAssetResourceIDsWithTx(tx *gorm.DB, scope AssetResourceListScope, resourceType string, input []string) ([]string, error) {
 	ids := normalizeAssetResourceIDs(input)
 	if len(ids) == 0 {
 		return make([]string, 0), nil
 	}
+	query := tx.Where(
+		"user_id = ? AND channel_id = ? AND backend_id = ? AND project_name = ? AND resource_type = ? AND resource_id IN ?",
+		scope.UserID, scope.ChannelID, scope.BackendID, scope.ProjectName, resourceType, ids,
+	)
+	if resourceType == AssetResourceTypeAsset && scope.GroupID != "" {
+		query = query.Where("group_id = ?", scope.GroupID)
+	}
 	var resources []AssetResource
-	if err := tx.Where(
-		"user_id = ? AND resource_type = ? AND resource_id IN ?",
-		userID, resourceType, ids,
-	).Find(&resources).Error; err != nil {
+	if err := query.Find(&resources).Error; err != nil {
 		return nil, err
+	}
+	parentGroups := make(map[string]bool)
+	if resourceType == AssetResourceTypeAsset {
+		parentIDs := make([]string, 0, len(resources))
+		for i := range resources {
+			resource := &resources[i]
+			if validateAssetResource(resource) == nil && assetResourceMatchesListScope(resource, scope, resourceType) {
+				parentIDs = append(parentIDs, resource.GroupID)
+			}
+		}
+		parentIDs = normalizeAssetResourceIDs(parentIDs)
+		if len(parentIDs) > 0 {
+			var groups []AssetResource
+			if err := tx.Where(
+				"user_id = ? AND channel_id = ? AND backend_id = ? AND project_name = ? AND resource_type = ? AND resource_id IN ?",
+				scope.UserID, scope.ChannelID, scope.BackendID, scope.ProjectName, AssetResourceTypeGroup, parentIDs,
+			).Find(&groups).Error; err != nil {
+				return nil, err
+			}
+			for i := range groups {
+				group := &groups[i]
+				if validateAssetResource(group) == nil && assetResourceMatchesListScope(group, scope, AssetResourceTypeGroup) {
+					parentGroups[group.ResourceID] = true
+				}
+			}
+		}
 	}
 	owned := make(map[string]bool, len(resources))
 	for i := range resources {
 		resource := &resources[i]
-		if validateAssetResource(resource) != nil {
+		if validateAssetResource(resource) != nil || !assetResourceMatchesListScope(resource, scope, resourceType) {
 			continue
 		}
-		if resource.ResourceType == AssetResourceTypeAsset {
-			err := authorizeAssetParentGroupWithTx(tx, resource)
-			if errors.Is(err, ErrAssetResourceNotFound) {
-				continue
-			}
-			if err != nil {
-				return nil, err
-			}
+		if resource.ResourceType == AssetResourceTypeAsset && !parentGroups[resource.GroupID] {
+			continue
 		}
 		owned[resource.ResourceID] = true
 	}
@@ -263,6 +317,15 @@ func filterOwnedAssetResourceIDsWithTx(tx *gorm.DB, userID int, resourceType str
 		}
 	}
 	return filtered, nil
+}
+
+func assetResourceMatchesListScope(resource *AssetResource, scope AssetResourceListScope, resourceType string) bool {
+	return resource.UserID == scope.UserID &&
+		resource.ChannelID == scope.ChannelID &&
+		resource.BackendID == scope.BackendID &&
+		resource.ProjectName == scope.ProjectName &&
+		resource.ResourceType == resourceType &&
+		(resourceType != AssetResourceTypeAsset || scope.GroupID == "" || resource.GroupID == scope.GroupID)
 }
 
 func normalizeAssetResourceIDs(input []string) []string {
