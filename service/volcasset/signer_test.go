@@ -19,6 +19,9 @@ func TestSignRejectsInvalidRequestContract(t *testing.T) {
 		{name: "missing host", mutate: func(req *http.Request, _ *SignConfig) { req.Host = "" }},
 		{name: "wrong query version", mutate: func(req *http.Request, _ *SignConfig) { req.URL.RawQuery = "Action=ArkListAssets&Version=1999-01-01" }},
 		{name: "duplicate action", mutate: func(req *http.Request, _ *SignConfig) { req.URL.RawQuery += "&Action=Other" }},
+		{name: "invalid action query escape", mutate: func(req *http.Request, _ *SignConfig) { req.URL.RawQuery += "&Action=%zz" }},
+		{name: "invalid other query escape", mutate: func(req *http.Request, _ *SignConfig) { req.URL.RawQuery += "&Other=%zz" }},
+		{name: "invalid action query separator", mutate: func(req *http.Request, _ *SignConfig) { req.URL.RawQuery += "&Action=Other;opaque=1" }},
 		{name: "duplicate version", mutate: func(req *http.Request, _ *SignConfig) { req.URL.RawQuery += "&Version=" + fixture.Version }},
 		{name: "missing required signed header", mutate: func(_ *http.Request, cfg *SignConfig) {
 			cfg.SignedHeaders = []string{"content-type", "x-content-sha256", "x-date"}

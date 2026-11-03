@@ -42,12 +42,16 @@ type VerifyConfig struct {
 // VerifyRequest authenticates the original body and raw request query using the
 // secret resolved from auth.AccessKey. It does not consume or rewrite req.Body.
 func VerifyRequest(req *http.Request, body []byte, auth Authorization, secretKey string, cfg VerifyConfig) error {
+	query, err := parseRequestQuery(req)
+	if err != nil {
+		return err
+	}
 	bodyHash := sha256Hex(body)
-	if err := validateRequestContract(req, bodyHash, auth, cfg); err != nil {
+	if err := validateRequestContract(req, query, bodyHash, auth, cfg); err != nil {
 		return err
 	}
 	signedHeaders := auth.SignedHeaders
-	canonical, err := canonicalRequest(req, bodyHash, signedHeaders)
+	canonical, err := canonicalRequestWithQuery(req, query, bodyHash, signedHeaders)
 	if err != nil {
 		return err
 	}
@@ -65,7 +69,7 @@ func VerifyRequest(req *http.Request, body []byte, auth Authorization, secretKey
 	return nil
 }
 
-func validateRequestContract(req *http.Request, bodyHash string, auth Authorization, cfg VerifyConfig) error {
+func validateRequestContract(req *http.Request, query url.Values, bodyHash string, auth Authorization, cfg VerifyConfig) error {
 	if req == nil || req.URL == nil {
 		return fmt.Errorf("missing request")
 	}
@@ -78,7 +82,6 @@ func validateRequestContract(req *http.Request, bodyHash string, auth Authorizat
 	if req.URL.Path != "/" || req.Host == "" {
 		return fmt.Errorf("Volcengine signing requires the root path and an explicit host")
 	}
-	query := req.URL.Query()
 	actions, versions := query["Action"], query["Version"]
 	if len(actions) != 1 || actions[0] == "" {
 		return fmt.Errorf("exactly one non-empty Action query parameter is required")
@@ -129,11 +132,30 @@ func validateRequestContract(req *http.Request, bodyHash string, auth Authorizat
 	return nil
 }
 
+func parseRequestQuery(req *http.Request) (url.Values, error) {
+	if req == nil || req.URL == nil {
+		return nil, fmt.Errorf("missing request")
+	}
+	query, err := url.ParseQuery(req.URL.RawQuery)
+	if err != nil {
+		return nil, fmt.Errorf("invalid URL query: %w", err)
+	}
+	return query, nil
+}
+
 func canonicalQuery(query url.Values) string {
 	return strings.ReplaceAll(query.Encode(), "+", "%20")
 }
 
 func canonicalRequest(req *http.Request, bodyHash string, signedHeaders []string) (string, error) {
+	query, err := parseRequestQuery(req)
+	if err != nil {
+		return "", err
+	}
+	return canonicalRequestWithQuery(req, query, bodyHash, signedHeaders)
+}
+
+func canonicalRequestWithQuery(req *http.Request, query url.Values, bodyHash string, signedHeaders []string) (string, error) {
 	var canonicalHeaders strings.Builder
 	for _, name := range signedHeaders {
 		value := req.Header.Get(name)
@@ -157,7 +179,7 @@ func canonicalRequest(req *http.Request, bodyHash string, signedHeaders []string
 	return strings.Join([]string{
 		req.Method,
 		req.URL.Path,
-		canonicalQuery(req.URL.Query()),
+		canonicalQuery(query),
 		canonicalHeaders.String(),
 		signedHeaderList,
 		bodyHash,

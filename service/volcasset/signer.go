@@ -27,6 +27,10 @@ func SignRequest(req *http.Request, body []byte, cfg SignConfig) error {
 	if req == nil {
 		return fmt.Errorf("missing request")
 	}
+	query, err := parseRequestQuery(req)
+	if err != nil {
+		return err
+	}
 	bodyHash := sha256Hex(body)
 	xDate := cfg.Now.UTC().Format("20060102T150405Z")
 	signedHeaders := cfg.SignedHeaders
@@ -49,12 +53,12 @@ func SignRequest(req *http.Request, body []byte, cfg SignConfig) error {
 	}
 	signingReq.Header.Set("X-Content-Sha256", bodyHash)
 	signingReq.Header.Set("X-Date", xDate)
-	if err := validateRequestContract(signingReq, bodyHash, auth, VerifyConfig{
+	if err := validateRequestContract(signingReq, query, bodyHash, auth, VerifyConfig{
 		AccessKey: cfg.AccessKey, Region: cfg.Region, Service: cfg.Service, Version: cfg.Version, Now: cfg.Now,
 	}); err != nil {
 		return err
 	}
-	canonical, err := canonicalRequest(signingReq, bodyHash, signedHeaders)
+	canonical, err := canonicalRequestWithQuery(signingReq, query, bodyHash, signedHeaders)
 	if err != nil {
 		return err
 	}

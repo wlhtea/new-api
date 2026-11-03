@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -96,6 +97,43 @@ func TestVerifyOfficialFixtures(t *testing.T) {
 			require.Equal(t, originalBody, body)
 			require.Equal(t, originalRawQuery, req.URL.RawQuery)
 			require.Equal(t, originalRequestURI, req.RequestURI)
+		})
+	}
+}
+
+func TestVerifyRejectsInvalidQuery(t *testing.T) {
+	fixture := loadSigningFixture(t, "../../tests/fixtures/volcassets/dramart/signing-requests.json")
+	tests := []struct {
+		name      string
+		suffix    string
+		wantError bool
+	}{
+		{name: "untampered"},
+		{name: "invalid action escape", suffix: "&Action=%zz", wantError: true},
+		{name: "invalid other escape", suffix: "&Other=%zz", wantError: true},
+		{name: "invalid action separator", suffix: "&Action=Other;opaque=1", wantError: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req, body := fixtureRequest(t, fixture, 0)
+			originalRawQuery := req.URL.RawQuery
+			req.URL.RawQuery += tt.suffix
+			require.Equal(t, originalRawQuery+tt.suffix, req.URL.RawQuery)
+			_, parseErr := url.ParseQuery(req.URL.RawQuery)
+			if tt.wantError {
+				require.Error(t, parseErr)
+			} else {
+				require.NoError(t, parseErr)
+			}
+			auth, err := ParseAuthorization(fixture.Cases[0].Expected.Authorization)
+			require.NoError(t, err)
+			err = VerifyRequest(req, body, auth, fixture.FakeCredentials.SecretKey,
+				verifyConfigForFixture(fixture, fixtureNow(t, req)))
+			if tt.wantError {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
 		})
 	}
 }
