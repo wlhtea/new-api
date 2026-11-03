@@ -2647,3 +2647,158 @@ func TestTaskAdaptorChainsSunoBatchFetchThroughNewAPIUpstream(t *testing.T) {
 	assert.Equal(t, "SUCCESS", results["task_up_public"].TaskInfo.Status)
 	assert.Equal(t, []string{"POST /suno/submit/MUSIC", "POST /suno/fetch"}, seen)
 }
+
+func TestDoubaoArkOfficialDramartHeaderOverrideCompatibility(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	service.InitHttpClient()
+	const (
+		modelName       = "ep-20260320142658-hscwv"
+		providerTaskID  = "cgt-dramart-task"
+		channelKey      = "dramart-upstream-channel-key"
+		downstreamToken = "sk-downstream-new-api-token"
+		virtualAK       = "downstream-virtual-access-key"
+		virtualSK       = "downstream-virtual-secret-key"
+		assetURL        = "asset://dramart/reference-image"
+	)
+	type capturedRequest struct {
+		method string
+		path   string
+		header http.Header
+		body   []byte
+	}
+	received := make(chan capturedRequest, 3)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		received <- capturedRequest{method: r.Method, path: r.URL.Path, header: r.Header.Clone(), body: body}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method + " " + r.URL.Path {
+		case "POST /open/drama/api/v3/contents/generations/tasks":
+			_, _ = w.Write([]byte(`{"id":"` + providerTaskID + `","status":"queued"}`))
+		case "GET /open/drama/api/v3/contents/generations/tasks/" + providerTaskID:
+			_, _ = w.Write([]byte(`{"id":"` + providerTaskID + `","status":"succeeded","content":{"video_url":"https://cdn.example/dramart.mp4"}}`))
+		case "DELETE /open/drama/api/v3/contents/generations/tasks/" + providerTaskID:
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer upstream.Close()
+
+	source, err := plugins.Source("doubao_ark_official")
+	require.NoError(t, err)
+	plugin, err := pluginruntime.NewRegistry().RegisterFactory(source, pluginruntime.Options{Key: "doubao_ark_official"})
+	require.NoError(t, err)
+	adaptor := New(plugin)
+	info := &relaycommon.RelayInfo{
+		ChannelMeta: &relaycommon.ChannelMeta{
+			ChannelType:       constant.ChannelTypeTaskPlugin,
+			ChannelBaseUrl:    upstream.URL + "/open/drama",
+			ApiKey:            channelKey,
+			UpstreamModelName: modelName,
+			HeadersOverride:   map[string]any{"x-tt-env": "ppe_drama", "x-use-ppe": "1"},
+		},
+		OriginModelName: modelName,
+		TokenKey:        downstreamToken,
+		TaskRelayInfo:   &relaycommon.TaskRelayInfo{PublicTaskID: "task_dramart_public"},
+	}
+	adaptor.Init(info)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/videos", nil)
+	c.Request.Header.Set("Authorization", "Bearer "+downstreamToken)
+	c.Request.Header.Set("X-Api-Key", virtualAK)
+	c.Request.Header.Set("Mj-Api-Secret", virtualSK)
+	c.Set("task_request", map[string]any{
+		"model": modelName, "prompt": "animate the reference", "seconds": 5,
+		"metadata": map[string]any{"content": []any{map[string]any{
+			"type": "image_url", "image_url": map[string]any{"url": assetURL},
+		}}},
+	})
+	require.Nil(t, adaptor.ValidateRequestAndSetAction(c, info))
+	requestBody, err := adaptor.BuildRequestBody(c, info)
+	require.NoError(t, err)
+	submitURL, err := adaptor.BuildRequestURL(info)
+	require.NoError(t, err)
+	assert.Equal(t, upstream.URL+"/open/drama/api/v3/contents/generations/tasks", submitURL)
+	submitResp, err := adaptor.DoRequest(c, info, requestBody)
+	require.NoError(t, err)
+	parsed, taskErr := adaptor.ParseResponse(c, submitResp, info)
+	require.Nil(t, taskErr)
+	require.NoError(t, submitResp.Body.Close())
+	assert.Equal(t, providerTaskID, parsed.UpstreamTaskID)
+
+	task := &model.Task{
+		TaskID:         "task_dramart_public",
+		ProviderTaskID: providerTaskID,
+		Action:         info.Action,
+		Properties:     model.Properties{OriginModelName: modelName, UpstreamModelName: modelName},
+		PrivateData:    model.TaskPrivateData{UpstreamTaskID: providerTaskID, Key: channelKey},
+	}
+	queryResp, err := adaptor.FetchTask(info.ChannelBaseUrl, channelKey, task, "")
+	require.NoError(t, err)
+	queryBody, err := io.ReadAll(queryResp.Body)
+	require.NoError(t, err)
+	require.NoError(t, queryResp.Body.Close())
+	result, err := adaptor.ParseTaskResult(task, queryResp, queryBody)
+	require.NoError(t, err)
+	assert.Equal(t, "SUCCESS", result.Status)
+	deleteResp, err := adaptor.DeleteTask(t.Context(), info.ChannelBaseUrl, channelKey, task, "")
+	require.NoError(t, err)
+	require.NoError(t, deleteResp.Body.Close())
+
+	for _, want := range []struct {
+		method string
+		path   string
+	}{
+		{http.MethodPost, "/open/drama/api/v3/contents/generations/tasks"},
+		{http.MethodGet, "/open/drama/api/v3/contents/generations/tasks/" + providerTaskID},
+		{http.MethodDelete, "/open/drama/api/v3/contents/generations/tasks/" + providerTaskID},
+	} {
+		request := <-received
+		assert.Equal(t, want.method, request.method)
+		assert.Equal(t, want.path, request.path)
+		assert.Equal(t, 1, strings.Count(request.path, "/api/v3"), "the plugin must add /api/v3 exactly once")
+		assert.Equal(t, "ppe_drama", request.header.Get("x-tt-env"))
+		assert.Equal(t, "1", request.header.Get("x-use-ppe"))
+		assert.Equal(t, "Bearer "+channelKey, request.header.Get("Authorization"))
+		for name, values := range request.header {
+			for _, value := range values {
+				for _, secret := range []string{downstreamToken, virtualAK, virtualSK} {
+					assert.NotContains(t, value, secret, "%s leaked a downstream credential", name)
+				}
+			}
+		}
+		assert.NotContains(t, string(request.body), downstreamToken)
+		assert.NotContains(t, string(request.body), virtualAK)
+		assert.NotContains(t, string(request.body), virtualSK)
+		if want.method == http.MethodPost {
+			var body map[string]any
+			require.NoError(t, common.Unmarshal(request.body, &body))
+			assert.Equal(t, modelName, body["model"], "endpoint IDs must be sent unchanged")
+			content, ok := body["content"].([]any)
+			require.True(t, ok)
+			require.NotEmpty(t, content)
+			first, ok := content[0].(map[string]any)
+			require.True(t, ok)
+			image, ok := first["image_url"].(map[string]any)
+			require.True(t, ok)
+			assert.Equal(t, assetURL, image["url"], "asset references are opaque upstream strings")
+		}
+	}
+	assert.Empty(t, received)
+
+	// Official list responses are rendered from local task fixtures; they do
+	// not issue another upstream request or rewrite provider asset strings.
+	listed, err := plugin.Engine.CallPath(t.Context(), "native", []string{"taskList"}, map[string]any{}, map[string]any{
+		"total": 1,
+		"items": []any{map[string]any{
+			"task_id": "task_dramart_public", "status": "SUCCESS",
+			"data": map[string]any{"status": "succeeded", "model": modelName, "asset": assetURL},
+		}},
+	})
+	require.NoError(t, err)
+	listedJSON, err := common.Marshal(listed)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"total":1,"items":[{"id":"task_dramart_public","status":"succeeded","model":"`+modelName+`","asset":"`+assetURL+`"}]}`, string(listedJSON))
+	assert.Empty(t, received)
+}

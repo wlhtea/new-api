@@ -272,6 +272,36 @@ func TestPollingPassesExecutingChannelTypeToAdaptor(t *testing.T) {
 	assert.Equal(t, map[string]any{"X-API-Key": "{api_key}"}, meta.HeadersOverride)
 }
 
+func TestTaskPollingPassesDramartChannelHeadersToAdaptor(t *testing.T) {
+	truncate(t)
+	const channelID = 113
+	baseURL := "https://dramart-apaas.aigc-cloud.com/open/drama"
+	channel := &model.Channel{
+		Id: channelID, Type: constant.ChannelTypeTaskPlugin, Name: "dramart-polling",
+		Key: "dramart-upstream-channel-key", Status: common.ChannelStatusEnabled, BaseURL: &baseURL,
+		HeaderOverride: common.GetPointer(`{"x-tt-env":"ppe_drama","x-use-ppe":"1"}`),
+	}
+	channel.SetOtherSettings(dto.ChannelOtherSettings{DisableTaskPollingSleep: true})
+	require.NoError(t, model.DB.Create(channel).Error)
+	task := seedPollingTask(t, channelID, "task_dramart_poll", "cgt-dramart-poll")
+
+	adaptor := &taskPollingFetchAdaptor{}
+	previousFactory := GetTaskAdaptorFunc
+	GetTaskAdaptorFunc = func(constant.TaskPlatform) TaskPollingAdaptor { return adaptor }
+	t.Cleanup(func() { GetTaskAdaptorFunc = previousFactory })
+	require.NoError(t, UpdateVideoTasks(context.Background(), constant.TaskPlatform("doubao_ark_official"),
+		map[int][]string{channelID: {task.GetUpstreamTaskID()}},
+		map[string]*model.Task{task.GetUpstreamTaskID(): task},
+	))
+
+	meta := adaptor.initChannelMeta()
+	require.NotNil(t, meta)
+	assert.Equal(t, constant.ChannelTypeTaskPlugin, meta.ChannelType)
+	assert.Equal(t, baseURL, meta.ChannelBaseUrl)
+	assert.Equal(t, "dramart-upstream-channel-key", meta.ApiKey)
+	assert.Equal(t, map[string]any{"x-tt-env": "ppe_drama", "x-use-ppe": "1"}, meta.HeadersOverride)
+}
+
 func TestDispatchPlatformUpdateUsesFetchMode(t *testing.T) {
 	truncate(t)
 	const channelID = 109
