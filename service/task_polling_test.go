@@ -22,10 +22,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+type taskPollingFetchCall struct {
+	baseURL string
+	key     string
+	taskID  string
+	proxy   string
+}
+
 type taskPollingFetchAdaptor struct {
 	mu           sync.Mutex
 	initInfo     *relaycommon.RelayInfo
 	taskIDs      []string
+	calls        []taskPollingFetchCall
 	fetched      chan string
 	blockTaskID  string
 	blockStarted chan struct{}
@@ -74,7 +82,7 @@ func (a *taskPollingFetchAdaptor) initChannelMeta() *relaycommon.ChannelMeta {
 	return a.initInfo.ChannelMeta
 }
 
-func (a *taskPollingFetchAdaptor) FetchTask(_ string, _ string, task *model.Task, _ string) (*http.Response, error) {
+func (a *taskPollingFetchAdaptor) FetchTask(baseURL string, key string, task *model.Task, proxy string) (*http.Response, error) {
 	taskID := ""
 	if task != nil {
 		taskID = task.GetUpstreamTaskID()
@@ -90,6 +98,7 @@ func (a *taskPollingFetchAdaptor) FetchTask(_ string, _ string, task *model.Task
 
 	a.mu.Lock()
 	a.taskIDs = append(a.taskIDs, taskID)
+	a.calls = append(a.calls, taskPollingFetchCall{baseURL: baseURL, key: key, taskID: taskID, proxy: proxy})
 	a.mu.Unlock()
 	if a.fetched != nil {
 		select {
@@ -134,6 +143,12 @@ func (a *taskPollingFetchAdaptor) fetchedTaskIDs() []string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return append([]string(nil), a.taskIDs...)
+}
+
+func (a *taskPollingFetchAdaptor) fetchCalls() []taskPollingFetchCall {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return append([]taskPollingFetchCall(nil), a.calls...)
 }
 
 func TestRedactVideoResponseBodyPreservesPollingPayloadShape(t *testing.T) {
@@ -275,10 +290,11 @@ func TestPollingPassesExecutingChannelTypeToAdaptor(t *testing.T) {
 func TestTaskPollingPassesDramartChannelHeadersToAdaptor(t *testing.T) {
 	truncate(t)
 	const channelID = 113
+	const upstreamKey = "dramart-upstream-channel-key"
 	baseURL := "https://dramart-apaas.aigc-cloud.com/open/drama"
 	channel := &model.Channel{
 		Id: channelID, Type: constant.ChannelTypeTaskPlugin, Name: "dramart-polling",
-		Key: "dramart-upstream-channel-key", Status: common.ChannelStatusEnabled, BaseURL: &baseURL,
+		Key: upstreamKey, Status: common.ChannelStatusEnabled, BaseURL: &baseURL,
 		HeaderOverride: common.GetPointer(`{"x-tt-env":"ppe_drama","x-use-ppe":"1"}`),
 	}
 	channel.SetOtherSettings(dto.ChannelOtherSettings{DisableTaskPollingSleep: true})
@@ -298,8 +314,15 @@ func TestTaskPollingPassesDramartChannelHeadersToAdaptor(t *testing.T) {
 	require.NotNil(t, meta)
 	assert.Equal(t, constant.ChannelTypeTaskPlugin, meta.ChannelType)
 	assert.Equal(t, baseURL, meta.ChannelBaseUrl)
-	assert.Equal(t, "dramart-upstream-channel-key", meta.ApiKey)
+	assert.Equal(t, upstreamKey, meta.ApiKey)
 	assert.Equal(t, map[string]any{"x-tt-env": "ppe_drama", "x-use-ppe": "1"}, meta.HeadersOverride)
+
+	calls := adaptor.fetchCalls()
+	require.Len(t, calls, 1)
+	assert.Equal(t, baseURL, calls[0].baseURL)
+	assert.Equal(t, upstreamKey, calls[0].key)
+	assert.NotEmpty(t, calls[0].key, "polling must not use an empty upstream key")
+	assert.NotEqual(t, task.PrivateData.Key, calls[0].key, "polling must not use the downstream task key")
 }
 
 func TestDispatchPlatformUpdateUsesFetchMode(t *testing.T) {
