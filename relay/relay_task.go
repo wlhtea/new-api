@@ -197,6 +197,20 @@ func ApplyOriginTaskAffinity(c *gin.Context, info *relaycommon.RelayInfo) *dto.T
 	return ApplyChannelPin(c, info)
 }
 
+func prepareTaskAssetReferenceBody(info *relaycommon.RelayInfo, requestBody io.Reader) (io.Reader, *dto.TaskError) {
+	if requestBody == nil {
+		return nil, nil
+	}
+	body, readErr := io.ReadAll(requestBody)
+	if readErr != nil {
+		return nil, assetReferenceAuthorizationError()
+	}
+	if taskErr := authorizeTaskAssetReferences(info, body); taskErr != nil {
+		return nil, taskErr
+	}
+	return bytes.NewReader(body), nil
+}
+
 // RelayTaskSubmit 完成 task 提交的全部流程（每次尝试调用一次）：
 // 刷新渠道元数据 → 确定 platform/adaptor → 验证请求 →
 // 估算计费(EstimateBilling) → 计算价格 → 预扣费（重试时补足差额）→
@@ -354,14 +368,11 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 	}
 
 	if info.ChannelSetting.EnforceAssetOwnership {
-		body, readErr := io.ReadAll(requestBody)
-		if readErr != nil {
-			return nil, service.TaskErrorWrapperLocal(readErr, "asset_reference_forbidden", http.StatusForbidden)
-		}
-		requestBody = bytes.NewReader(body)
-		if taskErr := authorizeTaskAssetReferences(info, body); taskErr != nil {
+		preparedBody, taskErr := prepareTaskAssetReferenceBody(info, requestBody)
+		if taskErr != nil {
 			return nil, taskErr
 		}
+		requestBody = preparedBody
 	}
 
 	// 9. 发送请求

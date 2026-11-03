@@ -17,7 +17,12 @@ import (
 
 const maxAssetReferenceIDs = 64
 
-var assetReferenceSchemePattern = regexp.MustCompile(`(?i)asset(?:%3a|\s*:)`)
+const assetReferenceSchemeToken = `(?:a|%61)(?:s|%73)(?:s|%73)(?:e|%65)(?:t|%74)(?:%3a|\s*:)`
+
+var (
+	assetReferenceSchemePattern = regexp.MustCompile(`(?i)(?:^|[^a-z0-9_])` + assetReferenceSchemeToken)
+	assetReferenceSchemePrefix  = regexp.MustCompile(`(?i)^` + assetReferenceSchemeToken)
+)
 
 func assetReferenceAuthorizationError() *dto.TaskError {
 	taskErr := service.TaskErrorWrapperLocal(errors.New("asset reference is not authorized"), "asset_reference_forbidden", http.StatusForbidden)
@@ -26,10 +31,20 @@ func assetReferenceAuthorizationError() *dto.TaskError {
 }
 
 func collectAssetReferenceIDs(value any, ids *[]string, seen map[string]struct{}) error {
+	return collectAssetReferenceIDsWithField(value, ids, seen, false)
+}
+
+func collectAssetReferenceIDsWithField(value any, ids *[]string, seen map[string]struct{}, mediaURLField bool) error {
 	switch typed := value.(type) {
 	case string:
 		if !strings.HasPrefix(typed, "asset://") {
-			if assetReferenceSchemePattern.MatchString(typed) {
+			wholeStringCandidate := false
+			if prefix := assetReferenceSchemePrefix.FindStringIndex(typed); prefix != nil {
+				// Prose such as "asset: URI scheme" is not a URI. A compact
+				// scheme-led token is a malformed reference wherever it appears.
+				wholeStringCandidate = !strings.ContainsFunc(typed[prefix[1]:], unicode.IsSpace)
+			}
+			if assetReferenceSchemePattern.MatchString(typed) && (mediaURLField || wholeStringCandidate) {
 				return errors.New("malformed asset reference")
 			}
 			return nil
@@ -49,18 +64,24 @@ func collectAssetReferenceIDs(value any, ids *[]string, seen map[string]struct{}
 		*ids = append(*ids, id)
 	case []any:
 		for _, entry := range typed {
-			if err := collectAssetReferenceIDs(entry, ids, seen); err != nil {
+			if err := collectAssetReferenceIDsWithField(entry, ids, seen, mediaURLField); err != nil {
 				return err
 			}
 		}
 	case map[string]any:
-		for _, entry := range typed {
-			if err := collectAssetReferenceIDs(entry, ids, seen); err != nil {
+		for key, entry := range typed {
+			if err := collectAssetReferenceIDsWithField(entry, ids, seen, isAssetReferenceMediaField(key)); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
+}
+
+func isAssetReferenceMediaField(key string) bool {
+	normalized := strings.ToLower(strings.TrimSpace(key))
+	return normalized == "url" || normalized == "uri" ||
+		strings.HasSuffix(normalized, "_url") || strings.HasSuffix(normalized, "_uri")
 }
 
 func authorizeTaskAssetReferences(info *relaycommon.RelayInfo, requestBody []byte) *dto.TaskError {
@@ -75,14 +96,12 @@ func authorizeTaskAssetReferences(info *relaycommon.RelayInfo, requestBody []byt
 	if len(ids) == 0 {
 		return nil
 	}
-	channel, err := model.CacheGetChannel(info.ChannelId)
-	if err != nil {
+	if info == nil || info.ChannelMeta == nil {
 		return assetReferenceAuthorizationError()
 	}
-	otherInfo := channel.GetOtherInfo()
-	backendID, _ := otherInfo["backend_id"].(string)
-	projectName, _ := otherInfo["project_name"].(string)
-	if err = model.AuthorizeAssetReferencesWithTx(model.DB, model.AssetReferenceScope{
+	backendID, _ := info.ChannelOtherInfo["backend_id"].(string)
+	projectName, _ := info.ChannelOtherInfo["project_name"].(string)
+	if err := model.AuthorizeAssetReferencesWithTx(model.DB, model.AssetReferenceScope{
 		UserID: info.UserId, BackendID: strings.TrimSpace(backendID), ProjectName: strings.TrimSpace(projectName),
 	}, ids); err != nil {
 		return assetReferenceAuthorizationError()

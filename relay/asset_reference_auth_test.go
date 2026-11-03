@@ -1,10 +1,12 @@
 package relay
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/QuantumNous/new-api/common"
@@ -30,16 +32,20 @@ type assetReferenceUpstreamCall struct {
 }
 
 type assetReferenceSubmitFixture struct {
-	path             string
-	setting          string
-	otherInfo        string
-	userID           int
-	tokenID          int
-	content          []any
-	resources        []*model.AssetResource
-	channelKey       string
-	channelID        int
-	ownershipQueries *int
+	path                  string
+	setting               string
+	otherInfo             string
+	userID                int
+	tokenID               int
+	content               []any
+	prompt                string
+	resources             []*model.AssetResource
+	channelKey            string
+	channelID             int
+	ownershipQueries      *int
+	channelQueries        *int
+	afterChannelSelected  func()
+	transformPluginSource func(string) string
 }
 
 type assetReferenceSubmitResult struct {
@@ -65,6 +71,9 @@ func runAssetReferenceSubmit(t *testing.T, fixture assetReferenceSubmitFixture) 
 	}
 	if fixture.tokenID == 0 {
 		fixture.tokenID = 71
+	}
+	if fixture.prompt == "" {
+		fixture.prompt = "animate the references"
 	}
 	if fixture.channelKey == "" {
 		fixture.channelKey = "generation-channel-key"
@@ -109,6 +118,16 @@ func runAssetReferenceSubmit(t *testing.T, fixture assetReferenceSubmitFixture) 
 			},
 		))
 	}
+	if fixture.channelQueries != nil {
+		require.NoError(t, database.Callback().Query().After("gorm:query").Register(
+			"test:count_submit_channel_queries",
+			func(tx *gorm.DB) {
+				if tx.Statement.Table == "channels" {
+					*fixture.channelQueries++
+				}
+			},
+		))
+	}
 
 	saveBillingConfig(t)
 	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
@@ -119,6 +138,9 @@ func runAssetReferenceSubmit(t *testing.T, fixture assetReferenceSubmitFixture) 
 
 	source, err := plugins.Source("doubao_ark_official")
 	require.NoError(t, err)
+	if fixture.transformPluginSource != nil {
+		source = fixture.transformPluginSource(source)
+	}
 	registry := pluginruntime.NewRegistry()
 	plugin, err := registry.RegisterFactory(source, pluginruntime.Options{Key: "doubao_ark_official"})
 	require.NoError(t, err)
@@ -127,9 +149,12 @@ func runAssetReferenceSubmit(t *testing.T, fixture assetReferenceSubmitFixture) 
 	c.Request = httptest.NewRequest(http.MethodPost, fixture.path, nil)
 	c.Set("expected_task_plugin_key", "doubao_ark_official")
 	require.Nil(t, middleware.SetupContextForSelectedChannel(c, channel, assetReferenceTestModel))
+	if fixture.afterChannelSelected != nil {
+		fixture.afterChannelSelected()
+	}
 	c.Set(pluginruntime.ContextKeyPinnedPlugin, pluginruntime.PinnedPlugin{Generation: registry.Generation(), Plugin: plugin})
 	c.Set("task_request", map[string]any{
-		"model": assetReferenceTestModel, "prompt": "animate the references", "seconds": 5,
+		"model": assetReferenceTestModel, "prompt": fixture.prompt, "seconds": 5,
 		"metadata": map[string]any{"content": fixture.content},
 	})
 	info.UserId, info.TokenId = fixture.userID, fixture.tokenID
@@ -213,6 +238,8 @@ func TestAssetReferenceAuthorizationRejectsMalformedSchemeVariants(t *testing.T)
 		"asset:///asset-owned",
 		"asset:////asset-owned",
 		"asset%3A//asset-owned",
+		"%61sset://asset-owned",
+		"%61sset%3A//asset-owned",
 		"prefix asset://asset-owned",
 		"asset://asset-owned suffix",
 	} {
@@ -389,4 +416,91 @@ func TestAssetReferenceAuthorizationRejectsWholeTaskForAnyUnauthorizedReference(
 		assert.NotContains(t, outcome.taskErr.Message, "asset-foreign")
 	}
 	assert.Empty(t, outcome.calls, "one unauthorized reference must veto the entire task")
+}
+
+func TestAssetReferenceAuthorizationUsesSelectedChannelScopeSnapshot(t *testing.T) {
+	const assetID = "asset-shared-across-scopes"
+	oldScopeForeignGroup := assetReferenceTestGroup(8, 81, 601, "backend-a", "project-a", "group-old-foreign")
+	oldScopeForeignAsset := assetReferenceTestAsset(8, 81, 601, "backend-a", "project-a", "group-old-foreign", assetID)
+	newScopeOwnedGroup := assetReferenceTestGroup(7, 71, 602, "backend-b", "project-b", "group-new-owned")
+	newScopeOwnedAsset := assetReferenceTestAsset(7, 71, 602, "backend-b", "project-b", "group-new-owned", assetID)
+	channelQueries := 0
+
+	outcome := runAssetReferenceSubmit(t, assetReferenceSubmitFixture{
+		content: assetReferenceImageContent(assetID),
+		resources: []*model.AssetResource{
+			oldScopeForeignGroup, oldScopeForeignAsset, newScopeOwnedGroup, newScopeOwnedAsset,
+		},
+		channelQueries: &channelQueries,
+		afterChannelSelected: func() {
+			// Selection captured backend-a/project-a with the original URL and key.
+			// A concurrent edit must not re-scope authorization to backend-b/project-b.
+			require.NoError(t, model.DB.Model(&model.Channel{}).Where("id = ?", 901).Update(
+				"other_info", `{"backend_id":"backend-b","project_name":"project-b"}`,
+			).Error)
+		},
+	})
+
+	if assert.NotNil(t, outcome.taskErr) {
+		assert.Equal(t, http.StatusForbidden, outcome.taskErr.StatusCode)
+		assert.Equal(t, "asset_reference_forbidden", outcome.taskErr.Code)
+		assert.True(t, outcome.taskErr.NoRetry)
+	}
+	assert.Empty(t, outcome.calls, "the new scope same-ID asset must not authorize the old upstream")
+	assert.Zero(t, channelQueries, "authorization must not read the selected channel again")
+}
+
+func TestAssetReferenceAuthorizationAllowsNilPluginBodyThroughProductionSubmit(t *testing.T) {
+	var outcome assetReferenceSubmitResult
+	require.NotPanics(t, func() {
+		outcome = runAssetReferenceSubmit(t, assetReferenceSubmitFixture{
+			transformPluginSource: func(source string) string {
+				mutated := strings.Replace(source, "body: body,\n    action: hasReference", "body: null,\n    action: hasReference", 1)
+				require.NotEqual(t, source, mutated, "the production submit probe must actually remove the plugin body")
+				require.Contains(t, mutated, "body: null,\n    action: hasReference")
+				return mutated
+			},
+		})
+	})
+
+	require.Nil(t, outcome.taskErr, "submission error: %+v", outcome.taskErr)
+	require.NotNil(t, outcome.result)
+	require.Len(t, outcome.calls, 1)
+	assert.Empty(t, outcome.calls[0].body, "a nil plugin body must preserve DoRequest nil-body behavior")
+	assert.Equal(t, "Bearer generation-channel-key", outcome.calls[0].authorization)
+}
+
+type assetReferenceFailingReader struct{}
+
+func (assetReferenceFailingReader) Read([]byte) (int, error) {
+	return 0, errors.New("sensitive reader backend failure")
+}
+
+func TestAssetReferenceAuthorizationReadFailureIsSanitizedAndNonRetryable(t *testing.T) {
+	preparedBody, taskErr := prepareTaskAssetReferenceBody(nil, assetReferenceFailingReader{})
+
+	assert.Nil(t, preparedBody)
+	require.NotNil(t, taskErr)
+	assert.Equal(t, http.StatusForbidden, taskErr.StatusCode)
+	assert.Equal(t, "asset_reference_forbidden", taskErr.Code)
+	assert.True(t, taskErr.NoRetry)
+	assert.NotContains(t, taskErr.Message, "sensitive reader backend failure")
+	require.NotNil(t, taskErr.Error)
+	assert.NotContains(t, taskErr.Error.Error(), "sensitive reader backend failure")
+}
+
+func TestAssetReferenceAuthorizationAllowsSchemeDiscussionInPrompt(t *testing.T) {
+	for _, prompt := range []string{
+		"Explain the asset: URI scheme using a short animation",
+		"Render myasset: as a literal label, not as a URI scheme",
+	} {
+		t.Run(prompt, func(t *testing.T) {
+			outcome := runAssetReferenceSubmit(t, assetReferenceSubmitFixture{prompt: prompt})
+
+			require.Nil(t, outcome.taskErr, "submission error: %+v", outcome.taskErr)
+			require.NotNil(t, outcome.result)
+			require.Len(t, outcome.calls, 1)
+			assert.Contains(t, string(outcome.calls[0].body), prompt)
+		})
+	}
 }

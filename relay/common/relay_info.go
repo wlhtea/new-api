@@ -70,6 +70,7 @@ type ChannelMeta struct {
 	HeadersOverride      map[string]any
 	ChannelSetting       dto.ChannelSettings
 	ChannelOtherSettings dto.ChannelOtherSettings
+	ChannelOtherInfo     map[string]any
 	UpstreamModelName    string
 	IsModelMapped        bool
 	SupportStreamOptions bool // 是否支持流式选项
@@ -312,6 +313,10 @@ func (info *RelayInfo) InitChannelMeta(c *gin.Context) {
 	channelOtherSettings, ok := common.GetContextKeyType[dto.ChannelOtherSettings](c, constant.ContextKeyChannelOtherSetting)
 	if ok {
 		channelMeta.ChannelOtherSettings = channelOtherSettings
+	}
+	channelOtherInfo, ok := common.GetContextKeyType[map[string]any](c, constant.ContextKeyChannelOtherInfo)
+	if ok {
+		channelMeta.ChannelOtherInfo = channelOtherInfo
 	}
 
 	if channelType == constant.ChannelTypeAdvancedCustom &&
