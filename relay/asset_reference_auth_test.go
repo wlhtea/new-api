@@ -414,6 +414,46 @@ func TestAssetReferenceAuthorizationRejectsNestedEncodedSchemeLocations(t *testi
 	}
 }
 
+func TestAssetReferenceAuthorizationRejectsDecodedWhitespaceInCompactScheme(t *testing.T) {
+	for _, layers := range []int{2, 3, 8} {
+		for _, position := range []string{"prefix", "suffix"} {
+			for _, whitespace := range []string{"%20", "%09"} {
+				for _, mixedCase := range []bool{false, true} {
+					scheme := "%41sset%3A//asset-owned"
+					if mixedCase {
+						scheme = "%41s%53e%54%3a//asset-owned"
+					}
+					reference := assetReferenceNestedForTest(scheme, layers)
+					if position == "prefix" {
+						reference = whitespace + reference
+					} else {
+						reference += whitespace
+					}
+					name := fmt.Sprintf("layers_%02d_%s_%s_mixed_%t", layers, position, whitespace, mixedCase)
+					t.Run(name, func(t *testing.T) {
+						require.NotContains(t, reference, " ")
+						require.NotContains(t, reference, "\t")
+						group := assetReferenceTestGroup(7, 71, 602, "backend-a", "project-a", "group-owned")
+						asset := assetReferenceTestAsset(7, 71, 602, "backend-a", "project-a", "group-owned", "asset-owned")
+						outcome := runAssetReferenceSubmit(t, assetReferenceSubmitFixture{
+							content:   []any{map[string]any{"type": "custom", "nested": reference}},
+							resources: []*model.AssetResource{group, asset},
+						})
+
+						if assert.NotNil(t, outcome.taskErr, "reference %q", reference) {
+							assert.Equal(t, http.StatusForbidden, outcome.taskErr.StatusCode)
+							assert.Equal(t, "asset_reference_forbidden", outcome.taskErr.Code)
+							assert.True(t, outcome.taskErr.NoRetry)
+							assert.NotContains(t, outcome.taskErr.Message, reference)
+						}
+						assert.Empty(t, outcome.calls, "decoded-whitespace reference %q reached upstream", reference)
+					})
+				}
+			}
+		}
+	}
+}
+
 func TestAssetReferenceAuthorizationRejectsBadEscapeFailClosedMatrix(t *testing.T) {
 	for baseIndex, base := range []string{
 		"asset%3%41//asset-owned",

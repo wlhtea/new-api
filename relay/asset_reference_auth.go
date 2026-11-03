@@ -53,7 +53,9 @@ func collectAssetReferenceIDsWithField(value any, ids *[]string, seen map[string
 					// scheme-led token is a malformed reference wherever it appears.
 					wholeStringCandidate = !strings.ContainsFunc(candidate[prefix[1]:], unicode.IsSpace)
 				}
-				if assetReferenceSchemePattern.MatchString(candidate) && (mediaURLField || wholeStringCandidate) {
+				// The original compact input remains a candidate even if a later
+				// decoding layer introduces whitespace; only original prose may be prose.
+				if assetReferenceSchemePattern.MatchString(candidate) && (mediaURLField || compactCandidate || wholeStringCandidate) {
 					return errors.New("malformed asset reference")
 				}
 
