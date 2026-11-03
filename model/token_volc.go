@@ -47,6 +47,17 @@ func completeVolcCredentials(token *Token) bool {
 		token.VolcSecretKey != nil && *token.VolcSecretKey != ""
 }
 
+func getCurrentTokenVolcCredentials(id int, userID int) (*Token, error) {
+	token, err := GetTokenByIds(id, userID)
+	if err != nil {
+		return nil, err
+	}
+	if !completeVolcCredentials(token) {
+		return nil, errors.New("token has an incomplete Volc credential pair")
+	}
+	return token, nil
+}
+
 // GetOrCreateTokenVolcCredentials atomically fills a legacy token's NULL
 // credential pair. A conditional single-row update lets only one concurrent
 // caller win; all other callers return the committed winning pair.
@@ -56,7 +67,7 @@ func GetOrCreateTokenVolcCredentials(id int, userID int) (*Token, error) {
 		return nil, err
 	}
 	if completeVolcCredentials(token) {
-		return GetTokenByVolcAccessKey(*token.VolcAccessKey)
+		return getCurrentTokenVolcCredentials(id, userID)
 	}
 	if token.VolcAccessKey != nil || token.VolcSecretKey != nil {
 		return nil, errors.New("token has an incomplete Volc credential pair")
@@ -72,17 +83,7 @@ func GetOrCreateTokenVolcCredentials(id int, userID int) (*Token, error) {
 	if result.Error != nil {
 		return nil, result.Error
 	}
-	if result.RowsAffected == 0 {
-		token, err = GetTokenByIds(id, userID)
-		if err != nil {
-			return nil, err
-		}
-		if !completeVolcCredentials(token) {
-			return nil, errors.New("token has an incomplete Volc credential pair")
-		}
-		return GetTokenByVolcAccessKey(*token.VolcAccessKey)
-	}
-	return GetTokenByVolcAccessKey(accessKey)
+	return getCurrentTokenVolcCredentials(id, userID)
 }
 
 // RegenerateTokenVolcCredentials explicitly replaces both values in one
@@ -101,5 +102,5 @@ func RegenerateTokenVolcCredentials(id int, userID int) (*Token, error) {
 	if result.RowsAffected == 0 {
 		return nil, gorm.ErrRecordNotFound
 	}
-	return GetTokenByVolcAccessKey(accessKey)
+	return getCurrentTokenVolcCredentials(id, userID)
 }
