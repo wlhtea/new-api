@@ -1,0 +1,44 @@
+{
+  "algorithm": "HMAC-SHA256",
+  "description": "Independent Python standard-library Ark vector; fake credentials; raw duplicate query and RFC3986 encoding.",
+  "fake_credentials": {
+    "access_key": "FAKEAK0000ARK00INDEPENDENT0000001",
+    "secret_key": "ZmFrZS1zZWNyZXQta2V5LWFyay1pbmRlcGVuZGVudC12ZWN0b3I="
+  },
+  "region": "cn-beijing",
+  "service": "ark",
+  "version": "2024-01-01",
+  "cases": [
+    {
+      "action": "CreateAsset",
+      "request": {
+        "body": "",
+        "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "raw_query": "Version=2024-01-01&z=last&Action=CreateAsset&dup=space%20value&dup=a%2Bb&dup=~&encoded%20key=x/y&plus=a+b&dup=A",
+        "canonical_query": "Action=CreateAsset&Version=2024-01-01&dup=A&dup=a%2Bb&dup=space%20value&dup=~&encoded%20key=x%2Fy&plus=a%2Bb&z=last",
+        "headers": {
+          "content-type": "application/json",
+          "host": "open.volcengineapi.com",
+          "x-content-sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "x-custom": "  beta  ",
+          "x-date": "20260102T030405Z"
+        },
+        "host": "open.volcengineapi.com",
+        "method": "POST",
+        "path": "/",
+        "scheme": "https",
+        "signed_headers": "content-type;host;x-content-sha256;x-custom;x-date"
+      },
+      "expected": {
+        "authorization": "HMAC-SHA256 Credential=FAKEAK0000ARK00INDEPENDENT0000001/20260102/cn-beijing/ark/request, SignedHeaders=content-type;host;x-content-sha256;x-custom;x-date, Signature=b52d2d6477160bec28cd374e16c16f0ea3aa60f40530adff4dece4e264775a66",
+        "canonical_headers": "content-type:application/json\nhost:open.volcengineapi.com\nx-content-sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\nx-custom:beta\nx-date:20260102T030405Z\n",
+        "canonical_query": "Action=CreateAsset&Version=2024-01-01&dup=A&dup=a%2Bb&dup=space%20value&dup=~&encoded%20key=x%2Fy&plus=a%2Bb&z=last",
+        "canonical_request": "POST\n/\nAction=CreateAsset&Version=2024-01-01&dup=A&dup=a%2Bb&dup=space%20value&dup=~&encoded%20key=x%2Fy&plus=a%2Bb&z=last\ncontent-type:application/json\nhost:open.volcengineapi.com\nx-content-sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\nx-custom:beta\nx-date:20260102T030405Z\n\ncontent-type;host;x-content-sha256;x-custom;x-date\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "canonical_request_sha256": "61db5f3c405e9453c8a40830bc1b15948e94e00c94bd1b32e61f8de9149aa38f",
+        "credential_scope": "20260102/cn-beijing/ark/request",
+        "signature": "b52d2d6477160bec28cd374e16c16f0ea3aa60f40530adff4dece4e264775a66",
+        "string_to_sign": "HMAC-SHA256\n20260102T030405Z\n20260102/cn-beijing/ark/request\n61db5f3c405e9453c8a40830bc1b15948e94e00c94bd1b32e61f8de9149aa38f"
+      }
+    }
+  ]
+}
