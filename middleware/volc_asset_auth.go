@@ -56,7 +56,7 @@ func GetVolcAssetOriginalBody(c *gin.Context) ([]byte, bool) {
 func VolcAssetTokenAuth() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if _, err := volcasset.ParseAction(volcasset.ProtocolDramart, c.Query("Action")); err != nil {
-			c.AbortWithStatus(http.StatusNotFound)
+			volcasset.WriteError(c, http.StatusNotFound, "InvalidAction", "unknown Volcengine asset action")
 			return
 		}
 		auth, err := volcasset.ParseAuthorization(c.GetHeader("Authorization"))

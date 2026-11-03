@@ -51,15 +51,7 @@ func buildVolcAssetName(c *gin.Context, custom string) string {
 }
 
 func writeVolcAssetError(c *gin.Context, status int, code, message string) {
-	c.AbortWithStatusJSON(status, gin.H{
-		"ResponseMetadata": gin.H{
-			"RequestId": c.GetString(common.RequestIdKey),
-			"Error": gin.H{
-				"Code":    code,
-				"Message": message,
-			},
-		},
-	})
+	volcasset.WriteError(c, status, code, message)
 }
 
 func beginVolcAssetBilling(c *gin.Context) (*relaycommon.RelayInfo, bool) {
@@ -105,6 +97,15 @@ func finishVolcAssetBilling(c *gin.Context, info *relaycommon.RelayInfo) {
 	})
 	model.UpdateUserUsedQuotaAndRequestCount(info.UserId, priceData.Quota)
 	model.UpdateChannelUsedQuota(info.ChannelId, priceData.Quota)
+}
+
+func auditVolcAssetCreateOrphan(c *gin.Context, info *relaycommon.RelayInfo, status int, resourceID, cause string) {
+	common.SysError(common.LogText("Volcengine CreateAsset orphan fail-closed: resource_id=%q cause=%s", resourceID, cause))
+	model.RecordAuditLog(c, model.AuditLog{
+		UserId: info.UserId, ActorRole: c.GetInt("role"), Category: model.AuditCategorySecurity,
+		Action: "volc_asset.create_asset_orphan", Content: "upstream CreateAsset succeeded without durable ownership registration",
+		Status: status, Success: false,
+	})
 }
 
 type volcAssetProbeError struct {
@@ -463,6 +464,34 @@ func RelayVolcAsset(c *gin.Context) {
 	if err != nil {
 		writeVolcAssetError(c, http.StatusBadGateway, "UpstreamResponseFailed", "failed to read upstream response")
 		return
+	}
+	if logicalAction == volcasset.ActionCreateAsset && parseVolcAssetProbeResponse(response.StatusCode, responseBody) == nil {
+		var envelope struct {
+			Result struct {
+				ID string `json:"Id"`
+			} `json:"Result"`
+		}
+		_ = json.Unmarshal(responseBody, &envelope)
+		if strings.TrimSpace(envelope.Result.ID) == "" {
+			auditVolcAssetCreateOrphan(c, billingInfo, http.StatusBadGateway, "", "upstream success response has no asset ID")
+			writeVolcAssetError(c, http.StatusBadGateway, "UpstreamResponseFailed", "upstream CreateAsset response did not include an asset ID")
+			return
+		}
+		projectName, _ := bodyMap["ProjectName"].(string)
+		groupID, _ := bodyMap["GroupId"].(string)
+		backendID, _ := otherInfo["backend_id"].(string)
+		resourceID := strings.TrimSpace(envelope.Result.ID)
+		recordErr := model.RecordAssetResourceWithTx(model.DB, &model.AssetResource{
+			UserID: billingInfo.UserId, CreatorTokenID: billingInfo.TokenId, ChannelID: billingInfo.ChannelId,
+			BackendID: strings.TrimSpace(backendID), ProjectName: strings.TrimSpace(projectName),
+			ResourceType: model.AssetResourceTypeAsset, ResourceID: resourceID,
+			GroupID: strings.TrimSpace(groupID),
+		})
+		if recordErr != nil {
+			auditVolcAssetCreateOrphan(c, billingInfo, http.StatusInternalServerError, resourceID, recordErr.Error())
+			writeVolcAssetError(c, http.StatusInternalServerError, "AssetOwnershipRegistrationFailed", "failed to register upstream asset ownership")
+			return
+		}
 	}
 	service.IOCopyBytesGracefully(c, response, responseBody)
 }

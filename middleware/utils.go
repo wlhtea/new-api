@@ -9,6 +9,7 @@ import (
 	"github.com/QuantumNous/new-api/logger"
 	pluginruntime "github.com/QuantumNous/new-api/pkg/jsplugin"
 	"github.com/QuantumNous/new-api/relaykit/types"
+	"github.com/QuantumNous/new-api/service/volcasset"
 	"github.com/gin-gonic/gin"
 )
 
@@ -38,16 +39,7 @@ func abortWithOpenAiMessage(c *gin.Context, statusCode int, message string, code
 				codeStr = "RequestError"
 			}
 		}
-		c.JSON(statusCode, gin.H{
-			"ResponseMetadata": gin.H{
-				"RequestId": c.GetString(common.RequestIdKey),
-				"Error": gin.H{
-					"Code":    codeStr,
-					"Message": message,
-				},
-			},
-		})
-		c.Abort()
+		volcasset.WriteError(c, statusCode, codeStr, message)
 		logger.LogError(c.Request.Context(), common.LogText("user %d | %s", userId, message))
 		return
 	}

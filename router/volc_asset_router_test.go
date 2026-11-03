@@ -49,7 +49,7 @@ func setupVolcAssetRouterTest(t *testing.T) (*model.Token, *model.Channel) {
 	require.NoError(t, model.InitDB())
 	database := model.DB
 	model.LOG_DB = database
-	require.NoError(t, database.AutoMigrate(&model.User{}, &model.Token{}, &model.Channel{}, &model.Ability{}, &model.Log{}))
+	require.NoError(t, database.AutoMigrate(&model.User{}, &model.Token{}, &model.Channel{}, &model.Ability{}, &model.Log{}, &model.AssetResource{}, &model.AuditLog{}))
 	t.Cleanup(func() {
 		sqlDB, closeErr := database.DB()
 		require.NoError(t, closeErr)
@@ -295,6 +295,143 @@ func TestVolcAssetDramartUnconfirmedWriteFailsClosed(t *testing.T) {
 	assert.Zero(t, upstreamCalls)
 }
 
+func TestVolcAssetCreateAssetRecordsOwnership(t *testing.T) {
+	token, channel := setupVolcAssetRouterTest(t)
+	previousModelPrice := ratio_setting.ModelPrice2JSONString()
+	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"seedance-assets":0}`))
+	t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(previousModelPrice)) })
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var forwarded map[string]any
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&forwarded))
+		assert.Equal(t, "group-id", forwarded["GroupId"])
+		_, _ = w.Write([]byte(`{"Result":{"Id":"upstream-asset-id"}}`))
+	}))
+	defer upstream.Close()
+	baseURL := upstream.URL
+	channel.BaseURL = &baseURL
+	channel.Key = "ownership-ak|ownership-sk"
+	channel.OtherInfo = `{"protocol":"ark","project_name":"ownership-project","backend_id":"ownership-backend"}`
+	require.NoError(t, model.DB.Save(channel).Error)
+	require.NoError(t, model.RecordAssetResourceWithTx(model.DB, &model.AssetResource{
+		UserID: token.UserId, CreatorTokenID: token.Id, ChannelID: channel.Id,
+		BackendID: "ownership-backend", ProjectName: "ownership-project",
+		ResourceType: model.AssetResourceTypeGroup, ResourceID: "group-id",
+	}))
+
+	engine := gin.New()
+	engine.Use(middleware.BodyStorageCleanup())
+	SetRelayRouter(engine)
+	request := httptest.NewRequest(http.MethodPost, "/v1/assets/CreateAsset", bytes.NewReader([]byte(`{"model":"seedance-assets","GroupId":"group-id","Name":"owned-asset"}`)))
+	request.Header.Set("Authorization", "Bearer sk-routerapikey")
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	engine.ServeHTTP(response, request)
+
+	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	var stored model.AssetResource
+	require.NoError(t, model.DB.Where(
+		"resource_type = ? AND resource_id = ?", model.AssetResourceTypeAsset, "upstream-asset-id",
+	).Take(&stored).Error)
+	assert.Equal(t, token.UserId, stored.UserID)
+	assert.Equal(t, token.Id, stored.CreatorTokenID)
+	assert.Equal(t, channel.Id, stored.ChannelID)
+	assert.Equal(t, "ownership-backend", stored.BackendID)
+	assert.Equal(t, "ownership-project", stored.ProjectName)
+	assert.Equal(t, model.AssetResourceTypeAsset, stored.ResourceType)
+	assert.Equal(t, "group-id", stored.GroupID)
+	assert.Equal(t, "upstream-asset-id", stored.ResourceID)
+}
+
+func TestVolcAssetCreateAssetMissingUpstreamIDFailsClosed(t *testing.T) {
+	token, channel := setupVolcAssetRouterTest(t)
+	previousModelPrice := ratio_setting.ModelPrice2JSONString()
+	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"seedance-assets":0}`))
+	t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(previousModelPrice)) })
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"Result":{}}`))
+	}))
+	defer upstream.Close()
+	baseURL := upstream.URL
+	channel.BaseURL = &baseURL
+	channel.Key = "ownership-ak|ownership-sk"
+	channel.OtherInfo = `{"protocol":"ark","project_name":"ownership-project","backend_id":"ownership-backend"}`
+	require.NoError(t, model.DB.Save(channel).Error)
+	require.NoError(t, model.RecordAssetResourceWithTx(model.DB, &model.AssetResource{
+		UserID: token.UserId, CreatorTokenID: token.Id, ChannelID: channel.Id,
+		BackendID: "ownership-backend", ProjectName: "ownership-project",
+		ResourceType: model.AssetResourceTypeGroup, ResourceID: "group-id",
+	}))
+
+	engine := gin.New()
+	engine.Use(middleware.BodyStorageCleanup())
+	SetRelayRouter(engine)
+	request := httptest.NewRequest(http.MethodPost, "/v1/assets/CreateAsset", bytes.NewReader([]byte(`{"model":"seedance-assets","GroupId":"group-id","Name":"orphan-asset"}`)))
+	request.Header.Set("Authorization", "Bearer sk-routerapikey")
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	engine.ServeHTTP(response, request)
+
+	assert.Equal(t, http.StatusBadGateway, response.Code, response.Body.String())
+	assert.Contains(t, response.Body.String(), `"Code":"UpstreamResponseFailed"`)
+	var assetCount int64
+	require.NoError(t, model.DB.Model(&model.AssetResource{}).Where("resource_type = ?", model.AssetResourceTypeAsset).Count(&assetCount).Error)
+	assert.Zero(t, assetCount)
+	var audit model.AuditLog
+	require.NoError(t, model.LOG_DB.Where("action = ?", "volc_asset.create_asset_orphan").Take(&audit).Error)
+	assert.Equal(t, model.AuditCategorySecurity, audit.Category)
+	assert.Equal(t, token.UserId, audit.UserId)
+	assert.Equal(t, http.StatusBadGateway, audit.Status)
+	assert.False(t, audit.Success)
+}
+
+func TestVolcAssetCreateAssetOwnershipRecordFailureFailsClosed(t *testing.T) {
+	token, channel := setupVolcAssetRouterTest(t)
+	previousModelPrice := ratio_setting.ModelPrice2JSONString()
+	require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"seedance-assets":0}`))
+	t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(previousModelPrice)) })
+
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"Result":{"Id":"record-failure-asset-id"}}`))
+	}))
+	defer upstream.Close()
+	baseURL := upstream.URL
+	channel.BaseURL = &baseURL
+	channel.Key = "ownership-ak|ownership-sk"
+	channel.OtherInfo = `{"protocol":"ark","project_name":"ownership-project","backend_id":"ownership-backend"}`
+	require.NoError(t, model.DB.Save(channel).Error)
+	require.NoError(t, model.RecordAssetResourceWithTx(model.DB, &model.AssetResource{
+		UserID: token.UserId, CreatorTokenID: token.Id, ChannelID: channel.Id,
+		BackendID: "ownership-backend", ProjectName: "ownership-project",
+		ResourceType: model.AssetResourceTypeGroup, ResourceID: "group-id",
+	}))
+	require.NoError(t, model.DB.Exec(`CREATE TRIGGER reject_asset_ownership BEFORE INSERT ON asset_resources
+		WHEN NEW.resource_type = 'asset' BEGIN SELECT RAISE(FAIL, 'forced asset ownership failure'); END`).Error)
+
+	engine := gin.New()
+	engine.Use(middleware.BodyStorageCleanup())
+	SetRelayRouter(engine)
+	request := httptest.NewRequest(http.MethodPost, "/v1/assets/CreateAsset", bytes.NewReader([]byte(`{"model":"seedance-assets","GroupId":"group-id","Name":"orphan-asset"}`)))
+	request.Header.Set("Authorization", "Bearer sk-routerapikey")
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	engine.ServeHTTP(response, request)
+
+	assert.Equal(t, http.StatusInternalServerError, response.Code, response.Body.String())
+	assert.Contains(t, response.Body.String(), `"Code":"AssetOwnershipRegistrationFailed"`)
+	assert.NotContains(t, response.Body.String(), "record-failure-asset-id")
+	var assetCount int64
+	require.NoError(t, model.DB.Model(&model.AssetResource{}).Where("resource_type = ?", model.AssetResourceTypeAsset).Count(&assetCount).Error)
+	assert.Zero(t, assetCount)
+	var audit model.AuditLog
+	require.NoError(t, model.LOG_DB.Where("action = ?", "volc_asset.create_asset_orphan").Take(&audit).Error)
+	assert.Equal(t, model.AuditCategorySecurity, audit.Category)
+	assert.Equal(t, token.UserId, audit.UserId)
+	assert.Equal(t, http.StatusInternalServerError, audit.Status)
+	assert.False(t, audit.Success)
+}
+
 func TestVolcAssetCreateAssetUsesTraceableSanitizedName(t *testing.T) {
 	token, channel := setupVolcAssetRouterTest(t)
 	require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", token.UserId).Update("username", "用户 / 危险").Error)
@@ -311,12 +448,18 @@ func TestVolcAssetCreateAssetUsesTraceableSanitizedName(t *testing.T) {
 	baseURL := upstream.URL
 	channel.BaseURL = &baseURL
 	channel.Key = "naming-ak|naming-sk"
+	channel.OtherInfo = `{"protocol":"ark","project_name":"ownership-project","backend_id":"ownership-backend"}`
 	require.NoError(t, model.DB.Save(channel).Error)
+	require.NoError(t, model.RecordAssetResourceWithTx(model.DB, &model.AssetResource{
+		UserID: token.UserId, CreatorTokenID: token.Id, ChannelID: channel.Id,
+		BackendID: "ownership-backend", ProjectName: "ownership-project",
+		ResourceType: model.AssetResourceTypeGroup, ResourceID: "group-id",
+	}))
 
 	engine := gin.New()
 	engine.Use(middleware.BodyStorageCleanup())
 	SetRelayRouter(engine)
-	request := httptest.NewRequest(http.MethodPost, "/v1/assets/CreateAsset", bytes.NewReader([]byte(`{"model":"seedance-assets","Name":"我的 素材/一号"}`)))
+	request := httptest.NewRequest(http.MethodPost, "/v1/assets/CreateAsset", bytes.NewReader([]byte(`{"model":"seedance-assets","GroupId":"group-id","Name":"我的 素材/一号"}`)))
 	request.Header.Set("Authorization", "Bearer sk-routerapikey")
 	request.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()
@@ -493,6 +636,34 @@ func TestVolcAssetRootRouteEnforcesPseudoModelTokenLimitsBeforeScheduling(t *tes
 	assert.Equal(t, http.StatusForbidden, response.Code, response.Body.String())
 	assert.Contains(t, response.Body.String(), middleware.VolcAssetRoutingModel)
 	assert.Zero(t, downstreamCalls)
+}
+
+func TestVolcAssetRootUnknownActionUsesVolcErrorEnvelope(t *testing.T) {
+	_, _ = setupVolcAssetRouterTest(t)
+	relayCalls := 0
+	engine := gin.New()
+	SetVolcAssetRouter(engine, func(c *gin.Context) {
+		relayCalls++
+		c.Status(http.StatusNoContent)
+	})
+	request := httptest.NewRequest(http.MethodPost, "/?Action=ArkUnknown&Version=2026-01-12", nil)
+	response := httptest.NewRecorder()
+	engine.ServeHTTP(response, request)
+
+	assert.Equal(t, http.StatusNotFound, response.Code, response.Body.String())
+	assert.Zero(t, relayCalls)
+	var payload map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &payload))
+	assert.NotContains(t, payload, "error")
+	var metadata struct {
+		Error struct {
+			Code    string `json:"Code"`
+			Message string `json:"Message"`
+		} `json:"Error"`
+	}
+	require.NoError(t, json.Unmarshal(payload["ResponseMetadata"], &metadata))
+	assert.Equal(t, "InvalidAction", metadata.Error.Code)
+	assert.NotEmpty(t, metadata.Error.Message)
 }
 
 func TestVolcAssetRootRouteFailsClosedWithoutSwallowingOtherRoutes(t *testing.T) {
