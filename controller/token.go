@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/shopspring/decimal"
+	"gorm.io/gorm"
 )
 
 type tokenAutoGroupsInput struct {
@@ -207,6 +209,54 @@ func GetTokenKey(c *gin.Context) {
 	})
 }
 
+func GetTokenVolcKey(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id <= 0 {
+		common.ApiErrorStatus(c, http.StatusNotFound, common.NewMessage("Token not found"))
+		return
+	}
+	token, err := model.GetOrCreateTokenVolcCredentials(id, c.GetInt("id"))
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			common.ApiErrorStatus(c, http.StatusNotFound, common.NewMessage("Token not found"))
+		} else {
+			common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Failed to issue Volc credentials"))
+		}
+		return
+	}
+	params := tokenAuditParams(c)
+	params["id"], params["name"] = token.Id, token.Name
+	common.SetContextKey(c, constant.ContextKeyTokenAuditSucceeded, true)
+	common.ApiSuccess(c, gin.H{
+		"access_key": *token.VolcAccessKey,
+		"secret_key": *token.VolcSecretKey,
+	})
+}
+
+func RegenerateTokenVolcKey(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil || id <= 0 {
+		common.ApiErrorStatus(c, http.StatusNotFound, common.NewMessage("Token not found"))
+		return
+	}
+	token, err := model.RegenerateTokenVolcCredentials(id, c.GetInt("id"))
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			common.ApiErrorStatus(c, http.StatusNotFound, common.NewMessage("Token not found"))
+		} else {
+			common.ApiErrorStatus(c, http.StatusInternalServerError, common.NewMessage("Failed to regenerate Volc credentials"))
+		}
+		return
+	}
+	params := tokenAuditParams(c)
+	params["id"], params["name"] = token.Id, token.Name
+	common.SetContextKey(c, constant.ContextKeyTokenAuditSucceeded, true)
+	common.ApiSuccess(c, gin.H{
+		"access_key": *token.VolcAccessKey,
+		"secret_key": *token.VolcSecretKey,
+	})
+}
+
 func GetTokenStatus(c *gin.Context) {
 	tokenId := c.GetInt("token_id")
 	userId := c.GetInt("id")
@@ -347,10 +397,18 @@ func AddToken(c *gin.Context) {
 		common.SysLog(common.LogText("failed to generate token key: %s", err.Error()))
 		return
 	}
+	volcAccessKey, volcSecretKey, err := model.GenerateVolcCredentials()
+	if err != nil {
+		common.ApiErrorT(c, "Failed to generate token")
+		common.SysLog(common.LogText("failed to generate Volc credentials: %s", err.Error()))
+		return
+	}
 	cleanToken := model.Token{
 		UserId:             c.GetInt("id"),
 		Name:               token.Name,
 		Key:                key,
+		VolcAccessKey:      &volcAccessKey,
+		VolcSecretKey:      &volcSecretKey,
 		CreatedTime:        common.GetTimestamp(),
 		AccessedTime:       common.GetTimestamp(),
 		ExpiredTime:        token.ExpiredTime,

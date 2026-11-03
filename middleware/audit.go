@@ -224,6 +224,10 @@ func TokenOperationAudit() gin.HandlerFunc {
 			action, content = "token.delete_batch", "API token batch deletion"
 		case "POST /api/token/:id/key":
 			action, content = "token.key_view", "API token key access"
+		case "POST /api/token/:id/volc-key":
+			action, content = "token.volc_key_view", "API token Volc credential access"
+		case "POST /api/token/:id/volc-key/regenerate":
+			action, content = "token.volc_key_regenerate", "API token Volc credential regeneration"
 		case "POST /api/token/batch/keys":
 			action, content = "token.key_view_batch", "API token batch key access"
 		default:

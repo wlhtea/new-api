@@ -15,6 +15,8 @@ type Token struct {
 	Id                 int            `json:"id"`
 	UserId             int            `json:"user_id" gorm:"index"`
 	Key                string         `json:"key" gorm:"type:varchar(128);uniqueIndex"`
+	VolcAccessKey      *string        `json:"-" gorm:"type:varchar(128);uniqueIndex"`
+	VolcSecretKey      *string        `json:"-" gorm:"type:varchar(256)"`
 	Status             int            `json:"status" gorm:"default:1"`
 	Name               string         `json:"name" gorm:"index" `
 	CreatedTime        int64          `json:"created_time" gorm:"bigint"`
@@ -60,6 +62,8 @@ func (token *Token) SetAutoGroups(groups []string) error {
 
 func (token *Token) Clean() {
 	token.Key = ""
+	token.VolcAccessKey = nil
+	token.VolcSecretKey = nil
 }
 
 func MaskTokenKey(key string) string {
