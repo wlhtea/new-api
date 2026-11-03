@@ -17,12 +17,15 @@ import (
 )
 
 const maxAssetReferenceIDs = 64
+const maxAssetReferenceDecodePasses = 8
 
-const assetReferenceSchemeToken = `(?:a|%61)(?:s|%73)(?:s|%73)(?:e|%65)(?:t|%74)(?:%3a|\s*:)`
+const assetReferenceSchemeStemToken = `(?:a|%61)(?:s|%73)(?:s|%73)(?:e|%65)(?:t|%74)`
+const assetReferenceSchemeToken = assetReferenceSchemeStemToken + `(?:%3a|\s*:)`
 
 var (
 	assetReferenceSchemePattern          = regexp.MustCompile(`(?i)(?:^|[^a-z0-9_])` + assetReferenceSchemeToken)
 	assetReferenceSchemePrefix           = regexp.MustCompile(`(?i)^` + assetReferenceSchemeToken)
+	assetReferenceSchemeStemPattern      = regexp.MustCompile(`(?i)(?:^|[^a-z0-9_])` + assetReferenceSchemeStemToken)
 	assetReferencePercentSequencePattern = regexp.MustCompile(`%.{0,2}`)
 )
 
@@ -40,23 +43,10 @@ func collectAssetReferenceIDsWithField(value any, ids *[]string, seen map[string
 	switch typed := value.(type) {
 	case string:
 		if !strings.HasPrefix(typed, "asset://") {
-			candidates := []string{typed}
-			decoded, decodeErr := url.PathUnescape(typed)
-			if decodeErr != nil {
-				// Check a fail-closed detection copy even when a bad escape prevents
-				// full decoding. The original candidate is checked separately below.
-				decoded = assetReferencePercentSequencePattern.ReplaceAllStringFunc(typed, func(encoded string) string {
-					unescaped, err := url.PathUnescape(encoded)
-					if err != nil {
-						return ""
-					}
-					return unescaped
-				})
-			}
-			if decoded != typed {
-				candidates = append(candidates, decoded)
-			}
-			for _, candidate := range candidates {
+			candidate := typed
+			compactCandidate := !strings.ContainsFunc(typed, unicode.IsSpace)
+			decodeFailed := false
+			for pass := 0; pass <= maxAssetReferenceDecodePasses; pass++ {
 				wholeStringCandidate := false
 				if prefix := assetReferenceSchemePrefix.FindStringIndex(candidate); prefix != nil {
 					// Prose such as "asset: URI scheme" is not a URI. A compact
@@ -66,6 +56,40 @@ func collectAssetReferenceIDsWithField(value any, ids *[]string, seen map[string
 				if assetReferenceSchemePattern.MatchString(candidate) && (mediaURLField || wholeStringCandidate) {
 					return errors.New("malformed asset reference")
 				}
+
+				decoded, decodeErr := url.PathUnescape(candidate)
+				if decodeErr != nil {
+					decodeFailed = true
+					// A bad escape must not hide valid encoded sequences in another
+					// layer. This fallback is only a detection copy; the request body
+					// always retains the original string.
+					decoded = assetReferencePercentSequencePattern.ReplaceAllStringFunc(candidate, func(encoded string) string {
+						unescaped, err := url.PathUnescape(encoded)
+						if err != nil {
+							return ""
+						}
+						return unescaped
+					})
+				}
+				if decodeFailed && (mediaURLField || compactCandidate) &&
+					(assetReferenceSchemeStemPattern.MatchString(candidate) || assetReferenceSchemeStemPattern.MatchString(decoded)) {
+					// Removing a malformed escape may also remove the colon. Once a
+					// suspicious media/compact value exposes the asset stem, fail
+					// closed instead of treating the sanitized copy as harmless.
+					return errors.New("malformed asset reference")
+				}
+				if decoded == candidate {
+					return nil
+				}
+				if pass == maxAssetReferenceDecodePasses {
+					if mediaURLField || compactCandidate {
+						// Never assume a candidate is safe merely because the bounded
+						// decoder stopped before exposing all of its layers.
+						return errors.New("malformed asset reference")
+					}
+					return nil
+				}
+				candidate = decoded
 			}
 			return nil
 		}

@@ -230,6 +230,20 @@ func TestAssetReferenceAuthorizationAllowsOwnedAssetAcrossTokenAndAssetChannel(t
 	assert.NotContains(t, string(call.body), "asset%3A")
 }
 
+func TestAssetReferenceAuthorizationAllowsOwnedAssetIDWithPercentTextWithoutRewrite(t *testing.T) {
+	const assetID = "dramart/100%25-ready"
+	group := assetReferenceTestGroup(7, 72, 602, "backend-a", "project-a", "group-owned")
+	asset := assetReferenceTestAsset(7, 72, 602, "backend-a", "project-a", "group-owned", assetID)
+	outcome := runAssetReferenceSubmit(t, assetReferenceSubmitFixture{
+		content: assetReferenceImageContent(assetID), resources: []*model.AssetResource{group, asset},
+	})
+
+	require.Nil(t, outcome.taskErr, "submission error: %+v", outcome.taskErr)
+	require.NotNil(t, outcome.result)
+	require.Len(t, outcome.calls, 1)
+	assert.Contains(t, string(outcome.calls[0].body), `"url":"asset://`+assetID+`"`)
+}
+
 func TestAssetReferenceAuthorizationRejectsMalformedSchemeVariants(t *testing.T) {
 	for _, reference := range []string{
 		"asset://",
@@ -310,6 +324,131 @@ func TestAssetReferenceAuthorizationRejectsPercentEncodedSchemeMatrix(t *testing
 			}
 			assert.Empty(t, outcome.calls, "encoded malformed reference %q reached upstream", reference)
 		})
+	}
+}
+
+func assetReferenceNestedForTest(reference string, layers int) string {
+	for range layers - 1 {
+		reference = strings.ReplaceAll(reference, "%", "%25")
+	}
+	return reference
+}
+
+func TestAssetReferenceAuthorizationRejectsNestedEncodedSchemeMatrix(t *testing.T) {
+	bases := []struct {
+		name   string
+		prefix string
+		suffix string
+	}{
+		{name: "upper_a", prefix: "%41sset://"},
+		{name: "mixed_case_encoded_colon", prefix: "%61S%73E%74%3a//"},
+		{name: "encoded_colon", prefix: "asset%3A//"},
+		{name: "all_upper_encoded", prefix: "%41%53%53%45%54%3A%2F%2F"},
+		{name: "bad_escape_in_scheme", prefix: "%41sset%zz%3A//"},
+		{name: "bad_escape_after_id", prefix: "%41sset%3A//", suffix: "%zz"},
+	}
+	for _, base := range bases {
+		for _, layers := range []int{2, 3, 4, 8, 9, 12} {
+			for _, id := range []string{"", "asset-owned"} {
+				reference := assetReferenceNestedForTest(base.prefix+id+base.suffix, layers)
+				name := fmt.Sprintf("%s_layers_%02d_id_%q", base.name, layers, id)
+				t.Run(name, func(t *testing.T) {
+					group := assetReferenceTestGroup(7, 71, 602, "backend-a", "project-a", "group-owned")
+					asset := assetReferenceTestAsset(7, 71, 602, "backend-a", "project-a", "group-owned", "asset-owned")
+					outcome := runAssetReferenceSubmit(t, assetReferenceSubmitFixture{
+						content:   []any{map[string]any{"type": "image_url", "image_url": map[string]any{"url": reference}}},
+						resources: []*model.AssetResource{group, asset},
+					})
+
+					if assert.NotNil(t, outcome.taskErr, "reference %q", reference) {
+						assert.Equal(t, http.StatusForbidden, outcome.taskErr.StatusCode)
+						assert.Equal(t, "asset_reference_forbidden", outcome.taskErr.Code)
+						assert.True(t, outcome.taskErr.NoRetry)
+						assert.NotContains(t, outcome.taskErr.Message, reference)
+					}
+					assert.Zero(t, len(outcome.calls), "nested malformed reference %q reached upstream", reference)
+				})
+			}
+		}
+	}
+}
+
+func TestAssetReferenceAuthorizationRejectsNestedEncodedSchemeLocations(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		reference string
+		compact   bool
+	}{
+		{name: "media_embedded_double", reference: "%2541sset%253A//asset-owned"},
+		{name: "media_embedded_triple", reference: "%252541sset%25253A//asset-owned"},
+		{name: "media_embedded_beyond_limit", reference: assetReferenceNestedForTest("%41sset%3A//asset-owned", 9)},
+		{name: "compact_double", reference: "%2541sset%253A//asset-owned", compact: true},
+		{name: "compact_triple", reference: "%252541sset%25253A//asset-owned", compact: true},
+		{name: "compact_beyond_limit", reference: assetReferenceNestedForTest("%41sset%3A//asset-owned", 9), compact: true},
+		{name: "compact_bad_escape_double", reference: "%2541sset%zz%253A//asset-owned", compact: true},
+		{name: "compact_bad_escape_triple", reference: "%252541sset%zz%25253A//asset-owned", compact: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			value := "prefix " + tc.reference + " suffix"
+			if tc.compact {
+				value = tc.reference
+			}
+			content := []any{map[string]any{"type": "image_url", "image_url": map[string]any{"url": value}}}
+			if tc.compact {
+				content = []any{map[string]any{"type": "custom", "nested": value}}
+			}
+			group := assetReferenceTestGroup(7, 71, 602, "backend-a", "project-a", "group-owned")
+			asset := assetReferenceTestAsset(7, 71, 602, "backend-a", "project-a", "group-owned", "asset-owned")
+			outcome := runAssetReferenceSubmit(t, assetReferenceSubmitFixture{
+				content: content, resources: []*model.AssetResource{group, asset},
+			})
+
+			if assert.NotNil(t, outcome.taskErr, "reference %q", tc.reference) {
+				assert.Equal(t, http.StatusForbidden, outcome.taskErr.StatusCode)
+				assert.Equal(t, "asset_reference_forbidden", outcome.taskErr.Code)
+				assert.True(t, outcome.taskErr.NoRetry)
+				assert.NotContains(t, outcome.taskErr.Message, tc.reference)
+			}
+			assert.Zero(t, len(outcome.calls), "nested malformed reference %q reached upstream", tc.reference)
+		})
+	}
+}
+
+func TestAssetReferenceAuthorizationRejectsBadEscapeFailClosedMatrix(t *testing.T) {
+	for baseIndex, base := range []string{
+		"asset%3%41//asset-owned",
+		"%41sset%3%41//asset-owned",
+		"%41sset%3A//asset-owned%",
+		"%41sset%3A//asset-owned%0",
+		"%41sset%3A//asset-owned%GG",
+	} {
+		for _, layers := range []int{1, 2, 3, 9} {
+			reference := assetReferenceNestedForTest(base, layers)
+			for _, compact := range []bool{false, true} {
+				name := fmt.Sprintf("base_%02d_layers_%02d_compact_%t", baseIndex, layers, compact)
+				t.Run(name, func(t *testing.T) {
+					value := "prefix " + reference + " suffix"
+					content := []any{map[string]any{"type": "image_url", "image_url": map[string]any{"url": value}}}
+					if compact {
+						value = reference
+						content = []any{map[string]any{"type": "custom", "nested": value}}
+					}
+					group := assetReferenceTestGroup(7, 71, 602, "backend-a", "project-a", "group-owned")
+					asset := assetReferenceTestAsset(7, 71, 602, "backend-a", "project-a", "group-owned", "asset-owned")
+					outcome := runAssetReferenceSubmit(t, assetReferenceSubmitFixture{
+						content: content, resources: []*model.AssetResource{group, asset},
+					})
+
+					if assert.NotNil(t, outcome.taskErr, "reference %q", reference) {
+						assert.Equal(t, http.StatusForbidden, outcome.taskErr.StatusCode)
+						assert.Equal(t, "asset_reference_forbidden", outcome.taskErr.Code)
+						assert.True(t, outcome.taskErr.NoRetry)
+						assert.NotContains(t, outcome.taskErr.Message, reference)
+					}
+					assert.Zero(t, len(outcome.calls), "bad-escape reference %q reached upstream", reference)
+				})
+			}
+		}
 	}
 }
 
@@ -546,6 +685,11 @@ func TestAssetReferenceAuthorizationAllowsSchemeDiscussionInPrompt(t *testing.T)
 	for _, prompt := range []string{
 		"Explain the asset: URI scheme using a short animation",
 		"Render myasset: as a literal label, not as a URI scheme",
+		"Render asset:/myasset: literally, preserving 100% of the label",
+		"Explain %41sset:// and asset%253A// as prose with 50% and %zz literals",
+		"100%",
+		"%zz",
+		"%3%41",
 	} {
 		t.Run(prompt, func(t *testing.T) {
 			outcome := runAssetReferenceSubmit(t, assetReferenceSubmitFixture{prompt: prompt})
