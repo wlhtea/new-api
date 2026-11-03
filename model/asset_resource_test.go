@@ -1,0 +1,427 @@
+package model
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/glebarez/sqlite"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+)
+
+func openAssetResourceTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/asset-resources.db"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&AssetResource{}))
+	return db
+}
+
+func validAssetGroup() *AssetResource {
+	return &AssetResource{
+		UserID:         1,
+		CreatorTokenID: 11,
+		ChannelID:      101,
+		BackendID:      "backend-a",
+		ProjectName:    "project-a",
+		ResourceType:   AssetResourceTypeGroup,
+		ResourceID:     "group-1",
+	}
+}
+
+func accessForAssetResource(resource *AssetResource) AssetResourceAccess {
+	return AssetResourceAccess{
+		UserID:       resource.UserID,
+		ChannelID:    resource.ChannelID,
+		BackendID:    resource.BackendID,
+		ProjectName:  resource.ProjectName,
+		ResourceType: resource.ResourceType,
+		ResourceID:   resource.ResourceID,
+	}
+}
+
+func TestAssetResourceMigrationIsIdempotentAndUnique(t *testing.T) {
+	db := openAssetResourceTestDB(t)
+	require.NoError(t, db.AutoMigrate(&AssetResource{}))
+
+	first := validAssetGroup()
+	require.NoError(t, db.Create(first).Error)
+	second := validAssetGroup()
+	second.UserID = 2
+	second.CreatorTokenID = 21
+	require.Error(t, db.Create(second).Error, "channel+type+id must have one owner")
+}
+
+func TestAssetResourceRecordAndAuthorizeGroup(t *testing.T) {
+	db := openAssetResourceTestDB(t)
+	group := validAssetGroup()
+
+	require.NoError(t, RecordAssetResourceWithTx(db, group))
+	require.Positive(t, group.ID)
+	require.Positive(t, group.CreatedAt)
+	require.Positive(t, group.UpdatedAt)
+
+	got, err := AuthorizeAssetResourceWithTx(db, accessForAssetResource(group))
+	require.NoError(t, err)
+	require.Equal(t, group.ID, got.ID)
+	require.Equal(t, group.UserID, got.UserID)
+}
+
+func TestAssetResourceRejectsInvalidRecords(t *testing.T) {
+	tests := []struct {
+		name   string
+		mutate func(*AssetResource)
+	}{
+		{name: "user", mutate: func(r *AssetResource) { r.UserID = 0 }},
+		{name: "creator token", mutate: func(r *AssetResource) { r.CreatorTokenID = 0 }},
+		{name: "channel", mutate: func(r *AssetResource) { r.ChannelID = 0 }},
+		{name: "backend", mutate: func(r *AssetResource) { r.BackendID = "" }},
+		{name: "blank backend", mutate: func(r *AssetResource) { r.BackendID = "  " }},
+		{name: "project", mutate: func(r *AssetResource) { r.ProjectName = "" }},
+		{name: "blank project", mutate: func(r *AssetResource) { r.ProjectName = " 	 " }},
+		{name: "resource id", mutate: func(r *AssetResource) { r.ResourceID = "" }},
+		{name: "blank resource id", mutate: func(r *AssetResource) { r.ResourceID = "  " }},
+		{name: "resource type", mutate: func(r *AssetResource) { r.ResourceType = "folder" }},
+		{name: "asset without group", mutate: func(r *AssetResource) { r.ResourceType = AssetResourceTypeAsset }},
+		{name: "group with parent", mutate: func(r *AssetResource) { r.GroupID = "group-parent" }},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			db := openAssetResourceTestDB(t)
+			resource := validAssetGroup()
+			tt.mutate(resource)
+
+			require.ErrorIs(t, db.Create(resource).Error, ErrAssetResourceInvalid)
+			var count int64
+			require.NoError(t, db.Model(&AssetResource{}).Count(&count).Error)
+			require.Zero(t, count)
+		})
+	}
+}
+
+func TestAssetResourceConflictDoesNotChangeOwner(t *testing.T) {
+	db := openAssetResourceTestDB(t)
+	original := validAssetGroup()
+	require.NoError(t, RecordAssetResourceWithTx(db, original))
+
+	challenger := validAssetGroup()
+	challenger.UserID = 2
+	challenger.CreatorTokenID = 21
+	require.ErrorIs(t, RecordAssetResourceWithTx(db, challenger), ErrAssetResourceConflict)
+
+	var stored AssetResource
+	require.NoError(t, db.First(&stored, original.ID).Error)
+	require.Equal(t, original.UserID, stored.UserID)
+	require.Equal(t, original.CreatorTokenID, stored.CreatorTokenID)
+	require.Equal(t, original.CreatedAt, stored.CreatedAt)
+	require.Equal(t, original.UpdatedAt, stored.UpdatedAt)
+}
+
+func TestAssetResourceSameUserTokenRetryKeepsOwnership(t *testing.T) {
+	db := openAssetResourceTestDB(t)
+	original := validAssetGroup()
+	require.NoError(t, RecordAssetResourceWithTx(db, original))
+
+	retry := validAssetGroup()
+	retry.CreatorTokenID = 12
+	require.NoError(t, RecordAssetResourceWithTx(db, retry))
+	require.Equal(t, original.ID, retry.ID)
+	require.Equal(t, original.CreatorTokenID, retry.CreatorTokenID)
+	require.Equal(t, original.CreatedAt, retry.CreatedAt)
+	require.Equal(t, original.UpdatedAt, retry.UpdatedAt)
+
+	forged := validAssetGroup()
+	forged.CreatorTokenID = 12
+	forged.ProjectName = "forged-project"
+	require.ErrorIs(t, RecordAssetResourceWithTx(db, forged), ErrAssetResourceConflict)
+
+	var stored AssetResource
+	require.NoError(t, db.First(&stored, original.ID).Error)
+	require.Equal(t, original.ProjectName, stored.ProjectName)
+	require.Equal(t, original.CreatorTokenID, stored.CreatorTokenID)
+}
+
+func TestAssetResourceAuthorizationScopesTwoUsersAndChannels(t *testing.T) {
+	db := openAssetResourceTestDB(t)
+	firstChannel := validAssetGroup()
+	require.NoError(t, RecordAssetResourceWithTx(db, firstChannel))
+	secondChannel := validAssetGroup()
+	secondChannel.CreatorTokenID = 12
+	secondChannel.ChannelID = 102
+	secondChannel.BackendID = "backend-b"
+	secondChannel.ProjectName = "project-b"
+	require.NoError(t, RecordAssetResourceWithTx(db, secondChannel))
+	otherUser := validAssetGroup()
+	otherUser.UserID = 2
+	otherUser.CreatorTokenID = 21
+	otherUser.ResourceID = "group-2"
+	require.NoError(t, RecordAssetResourceWithTx(db, otherUser))
+
+	got, err := AuthorizeAssetResourceWithTx(db, accessForAssetResource(secondChannel))
+	require.NoError(t, err)
+	require.Equal(t, secondChannel.ID, got.ID)
+
+	tests := []struct {
+		name   string
+		mutate func(*AssetResourceAccess)
+	}{
+		{name: "different user", mutate: func(a *AssetResourceAccess) { a.UserID = 2 }},
+		{name: "different backend", mutate: func(a *AssetResourceAccess) { a.BackendID = "backend-b" }},
+		{name: "forged project", mutate: func(a *AssetResourceAccess) { a.ProjectName = "forged-project" }},
+		{name: "forged resource name", mutate: func(a *AssetResourceAccess) { a.ResourceID = "forged-name" }},
+		{name: "wrong resource type", mutate: func(a *AssetResourceAccess) { a.ResourceType = AssetResourceTypeAsset }},
+		{name: "unknown channel", mutate: func(a *AssetResourceAccess) { a.ChannelID = 999 }},
+		{name: "cross channel scope", mutate: func(a *AssetResourceAccess) { a.ChannelID = 102 }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			access := accessForAssetResource(firstChannel)
+			tt.mutate(&access)
+			got, err := AuthorizeAssetResourceWithTx(db, access)
+			require.ErrorIs(t, err, ErrAssetResourceNotFound)
+			require.Nil(t, got)
+		})
+	}
+}
+
+func TestAssetResourceCreateAssetResolvesFixedGroupChannel(t *testing.T) {
+	db := openAssetResourceTestDB(t)
+	group := validAssetGroup()
+	require.NoError(t, RecordAssetResourceWithTx(db, group))
+	scope := AssetCreateScope{
+		UserID:      group.UserID,
+		BackendID:   group.BackendID,
+		ProjectName: group.ProjectName,
+		GroupID:     group.ResourceID,
+	}
+
+	channelID, err := ResolveAssetCreateChannelWithTx(db, scope)
+	require.NoError(t, err)
+	require.Equal(t, group.ChannelID, channelID)
+
+	wrongChannel := scope
+	wrongChannel.ChannelID = 102
+	_, err = ResolveAssetCreateChannelWithTx(db, wrongChannel)
+	require.ErrorIs(t, err, ErrAssetResourceNotFound)
+
+	otherUser := scope
+	otherUser.UserID = 2
+	_, err = ResolveAssetCreateChannelWithTx(db, otherUser)
+	require.ErrorIs(t, err, ErrAssetResourceNotFound)
+
+	forgedProject := scope
+	forgedProject.ProjectName = "forged-project"
+	_, err = ResolveAssetCreateChannelWithTx(db, forgedProject)
+	require.ErrorIs(t, err, ErrAssetResourceNotFound)
+
+	secondChannel := validAssetGroup()
+	secondChannel.CreatorTokenID = 12
+	secondChannel.ChannelID = 102
+	require.NoError(t, RecordAssetResourceWithTx(db, secondChannel))
+	_, err = ResolveAssetCreateChannelWithTx(db, scope)
+	require.ErrorIs(t, err, ErrAssetResourceNotFound, "ambiguous cross-channel groups fail closed")
+
+	scope.ChannelID = 102
+	channelID, err = ResolveAssetCreateChannelWithTx(db, scope)
+	require.NoError(t, err)
+	require.Equal(t, 102, channelID)
+}
+
+func TestAssetResourceAssetRequiresOwnedGroup(t *testing.T) {
+	t.Run("valid relationship", func(t *testing.T) {
+		db := openAssetResourceTestDB(t)
+		group := validAssetGroup()
+		require.NoError(t, RecordAssetResourceWithTx(db, group))
+		asset := validAssetGroup()
+		asset.ResourceType = AssetResourceTypeAsset
+		asset.ResourceID = "asset-1"
+		asset.GroupID = group.ResourceID
+		require.NoError(t, RecordAssetResourceWithTx(db, asset))
+
+		got, err := AuthorizeAssetResourceWithTx(db, accessForAssetResource(asset))
+		require.NoError(t, err)
+		require.Equal(t, asset.ID, got.ID)
+	})
+
+	tests := []struct {
+		name   string
+		mutate func(*AssetResource)
+	}{
+		{name: "missing group", mutate: func(a *AssetResource) { a.GroupID = "missing-group" }},
+		{name: "different user", mutate: func(a *AssetResource) { a.UserID = 2; a.CreatorTokenID = 21 }},
+		{name: "different backend", mutate: func(a *AssetResource) { a.BackendID = "backend-b" }},
+		{name: "forged project", mutate: func(a *AssetResource) { a.ProjectName = "forged-project" }},
+		{name: "different channel", mutate: func(a *AssetResource) { a.ChannelID = 102 }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			db := openAssetResourceTestDB(t)
+			group := validAssetGroup()
+			require.NoError(t, RecordAssetResourceWithTx(db, group))
+			asset := validAssetGroup()
+			asset.ResourceType = AssetResourceTypeAsset
+			asset.ResourceID = "asset-1"
+			asset.GroupID = group.ResourceID
+			tt.mutate(asset)
+
+			require.ErrorIs(t, RecordAssetResourceWithTx(db, asset), ErrAssetResourceNotFound)
+			var count int64
+			require.NoError(t, db.Model(&AssetResource{}).Where("resource_type = ?", AssetResourceTypeAsset).Count(&count).Error)
+			require.Zero(t, count)
+		})
+	}
+
+	t.Run("orphan read fails closed", func(t *testing.T) {
+		db := openAssetResourceTestDB(t)
+		group := validAssetGroup()
+		require.NoError(t, RecordAssetResourceWithTx(db, group))
+		asset := validAssetGroup()
+		asset.ResourceType = AssetResourceTypeAsset
+		asset.ResourceID = "asset-1"
+		asset.GroupID = group.ResourceID
+		require.NoError(t, RecordAssetResourceWithTx(db, asset))
+		require.NoError(t, db.Delete(&AssetResource{}, group.ID).Error)
+
+		got, err := AuthorizeAssetResourceWithTx(db, accessForAssetResource(asset))
+		require.ErrorIs(t, err, ErrAssetResourceNotFound)
+		require.Nil(t, got)
+		var stored AssetResource
+		require.NoError(t, db.First(&stored, asset.ID).Error)
+		require.Equal(t, asset.UserID, stored.UserID, "deleting a group must not rewrite asset ownership")
+	})
+}
+
+func TestAssetResourceListFiltersOwnershipAndEmptyInputs(t *testing.T) {
+	db := openAssetResourceTestDB(t)
+	firstGroup := validAssetGroup()
+	require.NoError(t, RecordAssetResourceWithTx(db, firstGroup))
+	firstAsset := validAssetGroup()
+	firstAsset.ResourceType = AssetResourceTypeAsset
+	firstAsset.ResourceID = "asset-1"
+	firstAsset.GroupID = firstGroup.ResourceID
+	require.NoError(t, RecordAssetResourceWithTx(db, firstAsset))
+
+	secondGroup := validAssetGroup()
+	secondGroup.CreatorTokenID = 12
+	secondGroup.ChannelID = 102
+	secondGroup.BackendID = "backend-b"
+	secondGroup.ProjectName = "project-b"
+	secondGroup.ResourceID = "group-2"
+	require.NoError(t, RecordAssetResourceWithTx(db, secondGroup))
+	secondAsset := validAssetGroup()
+	secondAsset.CreatorTokenID = 12
+	secondAsset.ChannelID = 102
+	secondAsset.BackendID = "backend-b"
+	secondAsset.ProjectName = "project-b"
+	secondAsset.ResourceType = AssetResourceTypeAsset
+	secondAsset.ResourceID = "asset-2"
+	secondAsset.GroupID = secondGroup.ResourceID
+	require.NoError(t, RecordAssetResourceWithTx(db, secondAsset))
+
+	foreignGroup := validAssetGroup()
+	foreignGroup.UserID = 2
+	foreignGroup.CreatorTokenID = 21
+	foreignGroup.ResourceID = "group-3"
+	require.NoError(t, RecordAssetResourceWithTx(db, foreignGroup))
+	foreignAsset := validAssetGroup()
+	foreignAsset.UserID = 2
+	foreignAsset.CreatorTokenID = 21
+	foreignAsset.ResourceType = AssetResourceTypeAsset
+	foreignAsset.ResourceID = "asset-3"
+	foreignAsset.GroupID = foreignGroup.ResourceID
+	require.NoError(t, RecordAssetResourceWithTx(db, foreignAsset))
+
+	groupInputs := []string{"group-1", "group-2", "group-3", "missing", "group-1", ""}
+	assetInputs := []string{"asset-1", "asset-2", "asset-3", "missing", "asset-1", ""}
+	owned, err := FilterOwnedAssetResourceIDsWithTx(db, 1, groupInputs, assetInputs)
+	require.NoError(t, err)
+	require.Equal(t, []string{"group-1", "group-2"}, owned.GroupIDs)
+	require.Equal(t, []string{"asset-1", "asset-2"}, owned.AssetIDs)
+
+	foreign, err := FilterOwnedAssetResourceIDsWithTx(db, 2, groupInputs, assetInputs)
+	require.NoError(t, err)
+	require.Equal(t, []string{"group-3"}, foreign.GroupIDs)
+	require.Equal(t, []string{"asset-3"}, foreign.AssetIDs)
+
+	empty, err := FilterOwnedAssetResourceIDsWithTx(db, 1, nil, []string{})
+	require.NoError(t, err)
+	require.NotNil(t, empty.GroupIDs)
+	require.NotNil(t, empty.AssetIDs)
+	require.Empty(t, empty.GroupIDs)
+	require.Empty(t, empty.AssetIDs)
+
+	require.NoError(t, db.Delete(&AssetResource{}, secondGroup.ID).Error)
+	afterDelete, err := FilterOwnedAssetResourceIDsWithTx(db, 1, groupInputs, assetInputs)
+	require.NoError(t, err)
+	require.Equal(t, []string{"group-1"}, afterDelete.GroupIDs)
+	require.Equal(t, []string{"asset-1"}, afterDelete.AssetIDs, "orphan assets must be filtered out")
+}
+
+func TestAssetResourceFailuresFailClosed(t *testing.T) {
+	t.Run("nil resource", func(t *testing.T) {
+		db := openAssetResourceTestDB(t)
+		var err error
+		require.NotPanics(t, func() { err = RecordAssetResourceWithTx(db, nil) })
+		require.ErrorIs(t, err, ErrAssetResourceInvalid)
+	})
+
+	t.Run("nil database", func(t *testing.T) {
+		group := validAssetGroup()
+		var err error
+		require.NotPanics(t, func() { err = RecordAssetResourceWithTx(nil, group) })
+		require.ErrorIs(t, err, ErrAssetResourceInvalid)
+
+		var got *AssetResource
+		require.NotPanics(t, func() { got, err = AuthorizeAssetResourceWithTx(nil, accessForAssetResource(group)) })
+		require.ErrorIs(t, err, ErrAssetResourceInvalid)
+		require.Nil(t, got)
+
+		var channelID int
+		require.NotPanics(t, func() {
+			channelID, err = ResolveAssetCreateChannelWithTx(nil, AssetCreateScope{
+				UserID: group.UserID, BackendID: group.BackendID, ProjectName: group.ProjectName, GroupID: group.ResourceID,
+			})
+		})
+		require.ErrorIs(t, err, ErrAssetResourceInvalid)
+		require.Zero(t, channelID)
+	})
+
+	t.Run("write failure", func(t *testing.T) {
+		db := openAssetResourceTestDB(t)
+		tx := db.Begin()
+		require.NoError(t, tx.Error)
+		forced := errors.New("forced ownership write failure")
+		require.ErrorIs(t, tx.AddError(forced), forced)
+		group := validAssetGroup()
+		require.ErrorIs(t, RecordAssetResourceWithTx(tx, group), forced)
+		var count int64
+		require.NoError(t, db.Model(&AssetResource{}).Count(&count).Error)
+		require.Zero(t, count)
+	})
+
+	t.Run("read failure", func(t *testing.T) {
+		db := openAssetResourceTestDB(t)
+		group := validAssetGroup()
+		require.NoError(t, RecordAssetResourceWithTx(db, group))
+		sqlDB, err := db.DB()
+		require.NoError(t, err)
+		require.NoError(t, sqlDB.Close())
+
+		got, err := AuthorizeAssetResourceWithTx(db, accessForAssetResource(group))
+		require.Error(t, err)
+		require.Nil(t, got)
+		channelID, err := ResolveAssetCreateChannelWithTx(db, AssetCreateScope{
+			UserID: group.UserID, BackendID: group.BackendID, ProjectName: group.ProjectName, GroupID: group.ResourceID,
+		})
+		require.Error(t, err)
+		require.Zero(t, channelID)
+		owned, err := FilterOwnedAssetResourceIDsWithTx(db, group.UserID, []string{group.ResourceID}, []string{"asset-1"})
+		require.Error(t, err)
+		require.Empty(t, owned.GroupIDs)
+		require.Empty(t, owned.AssetIDs)
+		require.NotNil(t, owned.GroupIDs)
+		require.NotNil(t, owned.AssetIDs)
+	})
+}
