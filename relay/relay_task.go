@@ -353,6 +353,17 @@ func RelayTaskSubmit(c *gin.Context, info *relaycommon.RelayInfo) (*TaskSubmitRe
 		return nil, service.TaskErrorWrapper(err, "build_request_failed", http.StatusInternalServerError, common.UpstreamAddresses(c)...)
 	}
 
+	if info.ChannelSetting.EnforceAssetOwnership {
+		body, readErr := io.ReadAll(requestBody)
+		if readErr != nil {
+			return nil, service.TaskErrorWrapperLocal(readErr, "asset_reference_forbidden", http.StatusForbidden)
+		}
+		requestBody = bytes.NewReader(body)
+		if taskErr := authorizeTaskAssetReferences(info, body); taskErr != nil {
+			return nil, taskErr
+		}
+	}
+
 	// 9. 发送请求
 	resp, err := adaptor.DoRequest(c, info, requestBody)
 	if err != nil {

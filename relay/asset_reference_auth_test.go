@@ -1,0 +1,392 @@
+package relay
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/dto"
+	"github.com/QuantumNous/new-api/middleware"
+	"github.com/QuantumNous/new-api/model"
+	pluginruntime "github.com/QuantumNous/new-api/pkg/jsplugin"
+	"github.com/QuantumNous/new-api/plugins"
+	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/config"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+)
+
+const assetReferenceTestModel = "doubao-seedance-2-0-260128"
+
+type assetReferenceUpstreamCall struct {
+	path          string
+	authorization string
+	body          []byte
+}
+
+type assetReferenceSubmitFixture struct {
+	path             string
+	setting          string
+	otherInfo        string
+	userID           int
+	tokenID          int
+	content          []any
+	resources        []*model.AssetResource
+	channelKey       string
+	channelID        int
+	ownershipQueries *int
+}
+
+type assetReferenceSubmitResult struct {
+	result   *TaskSubmitResult
+	taskErr  *dto.TaskError
+	calls    []assetReferenceUpstreamCall
+	database *gorm.DB
+}
+
+func runAssetReferenceSubmit(t *testing.T, fixture assetReferenceSubmitFixture) assetReferenceSubmitResult {
+	t.Helper()
+	if fixture.path == "" {
+		fixture.path = "/doubao_ark_official/api/v3/contents/generations/tasks"
+	}
+	if fixture.setting == "" {
+		fixture.setting = `{"task_plugin_key":"doubao_ark_official","enforce_asset_ownership":true}`
+	}
+	if fixture.otherInfo == "" {
+		fixture.otherInfo = `{"backend_id":"backend-a","project_name":"project-a"}`
+	}
+	if fixture.userID == 0 {
+		fixture.userID = 7
+	}
+	if fixture.tokenID == 0 {
+		fixture.tokenID = 71
+	}
+	if fixture.channelKey == "" {
+		fixture.channelKey = "generation-channel-key"
+	}
+	if fixture.channelID == 0 {
+		fixture.channelID = 901
+	}
+
+	database := setupRelayChannelDB(t)
+	require.NoError(t, database.AutoMigrate(&model.AssetResource{}))
+	for _, resource := range fixture.resources {
+		require.NoError(t, model.RecordAssetResourceWithTx(database, resource))
+	}
+
+	service.InitHttpClient()
+	upstreamCalls := make(chan assetReferenceUpstreamCall, 32)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+		upstreamCalls <- assetReferenceUpstreamCall{
+			path: r.URL.Path, authorization: r.Header.Get("Authorization"), body: body,
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"job-asset-reference","status":"queued"}`))
+	}))
+	t.Cleanup(upstream.Close)
+
+	baseURL := upstream.URL + "/open/drama"
+	channel := &model.Channel{
+		Id: fixture.channelID, Name: "selected-generation-channel", Type: constant.ChannelTypeTaskPlugin,
+		Status: common.ChannelStatusEnabled, Key: fixture.channelKey, BaseURL: &baseURL,
+		Setting: &fixture.setting, OtherInfo: fixture.otherInfo,
+	}
+	require.NoError(t, database.Create(channel).Error)
+	if fixture.ownershipQueries != nil {
+		require.NoError(t, database.Callback().Query().After("gorm:query").Register(
+			"test:count_submit_asset_reference_queries",
+			func(tx *gorm.DB) {
+				if tx.Statement.Table == "asset_resources" {
+					*fixture.ownershipQueries++
+				}
+			},
+		))
+	}
+
+	saveBillingConfig(t)
+	require.NoError(t, config.GlobalConfig.LoadFromDB(map[string]string{
+		"billing_setting.billing_mode":    `{"` + assetReferenceTestModel + `":"tiered_expr"}`,
+		"billing_setting.billing_expr":    `{"` + assetReferenceTestModel + `":"tier(\"flat\", 3)"}`,
+		"group_ratio_setting.group_ratio": `{"default":1}`,
+	}))
+
+	source, err := plugins.Source("doubao_ark_official")
+	require.NoError(t, err)
+	registry := pluginruntime.NewRegistry()
+	plugin, err := registry.RegisterFactory(source, pluginruntime.Options{Key: "doubao_ark_official"})
+	require.NoError(t, err)
+
+	c, info := newTaskSubmitContext(t, assetReferenceTestModel, "")
+	c.Request = httptest.NewRequest(http.MethodPost, fixture.path, nil)
+	c.Set("expected_task_plugin_key", "doubao_ark_official")
+	require.Nil(t, middleware.SetupContextForSelectedChannel(c, channel, assetReferenceTestModel))
+	c.Set(pluginruntime.ContextKeyPinnedPlugin, pluginruntime.PinnedPlugin{Generation: registry.Generation(), Plugin: plugin})
+	c.Set("task_request", map[string]any{
+		"model": assetReferenceTestModel, "prompt": "animate the references", "seconds": 5,
+		"metadata": map[string]any{"content": fixture.content},
+	})
+	info.UserId, info.TokenId = fixture.userID, fixture.tokenID
+	info.OriginModelName = assetReferenceTestModel
+	info.UserGroup, info.UsingGroup = "default", "default"
+	info.Billing = &imageReservation{limit: 1 << 30}
+
+	result, taskErr := RelayTaskSubmit(c, info)
+	calls := make([]assetReferenceUpstreamCall, 0, len(upstreamCalls))
+	for len(upstreamCalls) > 0 {
+		calls = append(calls, <-upstreamCalls)
+	}
+	return assetReferenceSubmitResult{result: result, taskErr: taskErr, calls: calls, database: database}
+}
+
+func assetReferenceTestGroup(userID, tokenID, channelID int, backendID, projectName, groupID string) *model.AssetResource {
+	return &model.AssetResource{
+		UserID: userID, CreatorTokenID: tokenID, ChannelID: channelID,
+		BackendID: backendID, ProjectName: projectName,
+		ResourceType: model.AssetResourceTypeGroup, ResourceID: groupID,
+	}
+}
+
+func assetReferenceTestAsset(userID, tokenID, channelID int, backendID, projectName, groupID, assetID string) *model.AssetResource {
+	return &model.AssetResource{
+		UserID: userID, CreatorTokenID: tokenID, ChannelID: channelID,
+		BackendID: backendID, ProjectName: projectName,
+		ResourceType: model.AssetResourceTypeAsset, ResourceID: assetID, GroupID: groupID,
+	}
+}
+
+func assetReferenceImageContent(assetID string) []any {
+	return []any{map[string]any{
+		"type": "image_url", "image_url": map[string]any{"url": "asset://" + assetID},
+	}}
+}
+
+func TestAssetReferenceAuthorizationRejectsForeignAssetBeforeUpstream(t *testing.T) {
+	foreignGroup := assetReferenceTestGroup(8, 81, 601, "backend-a", "project-a", "group-foreign")
+	foreignAsset := assetReferenceTestAsset(8, 81, 601, "backend-a", "project-a", "group-foreign", "asset-foreign")
+
+	outcome := runAssetReferenceSubmit(t, assetReferenceSubmitFixture{
+		content:   assetReferenceImageContent("asset-foreign"),
+		resources: []*model.AssetResource{foreignGroup, foreignAsset},
+	})
+
+	if assert.NotNil(t, outcome.taskErr) {
+		assert.Equal(t, http.StatusForbidden, outcome.taskErr.StatusCode)
+		assert.Equal(t, "asset_reference_forbidden", outcome.taskErr.Code)
+		assert.True(t, outcome.taskErr.NoRetry, "authorization denial must not retry onto another channel")
+		assert.NotContains(t, outcome.taskErr.Message, "asset-foreign")
+	}
+	assert.Empty(t, outcome.calls, "an unauthorized reference must not reach the upstream")
+}
+
+func TestAssetReferenceAuthorizationAllowsOwnedAssetAcrossTokenAndAssetChannel(t *testing.T) {
+	group := assetReferenceTestGroup(7, 72, 602, "backend-a", "project-a", "group-owned")
+	asset := assetReferenceTestAsset(7, 72, 602, "backend-a", "project-a", "group-owned", "dramart/reference-image")
+
+	outcome := runAssetReferenceSubmit(t, assetReferenceSubmitFixture{
+		path:      "/v1/video/generations",
+		content:   assetReferenceImageContent("dramart/reference-image"),
+		resources: []*model.AssetResource{group, asset},
+	})
+
+	require.Nil(t, outcome.taskErr, "submission error: %+v", outcome.taskErr)
+	require.NotNil(t, outcome.result)
+	require.Len(t, outcome.calls, 1)
+	call := outcome.calls[0]
+	assert.Equal(t, "/open/drama/api/v3/contents/generations/tasks", call.path)
+	assert.Equal(t, "Bearer generation-channel-key", call.authorization)
+	assert.Contains(t, string(call.body), `"url":"asset://dramart/reference-image"`)
+	assert.NotContains(t, string(call.body), "asset%3A")
+}
+
+func TestAssetReferenceAuthorizationRejectsMalformedSchemeVariants(t *testing.T) {
+	for _, reference := range []string{
+		"asset://",
+		"Asset://asset-owned",
+		"asset:/asset-owned",
+		"asset:///asset-owned",
+		"asset:////asset-owned",
+		"asset%3A//asset-owned",
+		"prefix asset://asset-owned",
+		"asset://asset-owned suffix",
+	} {
+		t.Run(reference, func(t *testing.T) {
+			group := assetReferenceTestGroup(7, 71, 602, "backend-a", "project-a", "group-owned")
+			asset := assetReferenceTestAsset(7, 71, 602, "backend-a", "project-a", "group-owned", "asset-owned")
+			outcome := runAssetReferenceSubmit(t, assetReferenceSubmitFixture{
+				content:   []any{map[string]any{"type": "image_url", "image_url": map[string]any{"url": reference}}},
+				resources: []*model.AssetResource{group, asset},
+			})
+
+			if assert.NotNil(t, outcome.taskErr, "reference %q", reference) {
+				assert.Equal(t, "asset_reference_forbidden", outcome.taskErr.Code)
+				assert.NotContains(t, outcome.taskErr.Message, reference)
+			}
+			assert.Empty(t, outcome.calls, "malformed reference %q reached upstream", reference)
+		})
+	}
+}
+
+func TestAssetReferenceAuthorizationUniqueReferenceLimit(t *testing.T) {
+	for _, tc := range []struct {
+		count      int
+		wantDenied bool
+	}{
+		{count: 64},
+		{count: 65, wantDenied: true},
+	} {
+		t.Run(fmt.Sprintf("count_%d", tc.count), func(t *testing.T) {
+			group := assetReferenceTestGroup(7, 71, 602, "backend-a", "project-a", "group-owned")
+			resources := []*model.AssetResource{group}
+			content := make([]any, 0, tc.count)
+			for index := 0; index < tc.count; index++ {
+				assetID := fmt.Sprintf("asset-%03d", index)
+				resources = append(resources, assetReferenceTestAsset(7, 71, 602, "backend-a", "project-a", "group-owned", assetID))
+				content = append(content, map[string]any{"type": "image_url", "image_url": map[string]any{"url": "asset://" + assetID}})
+			}
+			outcome := runAssetReferenceSubmit(t, assetReferenceSubmitFixture{content: content, resources: resources})
+
+			if tc.wantDenied {
+				if assert.NotNil(t, outcome.taskErr) {
+					assert.Equal(t, "asset_reference_forbidden", outcome.taskErr.Code)
+				}
+				assert.Empty(t, outcome.calls)
+				return
+			}
+			require.Nil(t, outcome.taskErr, "submission error: %+v", outcome.taskErr)
+			assert.Len(t, outcome.calls, 1)
+		})
+	}
+}
+
+func TestAssetReferenceAuthorizationLegacyChannelsSkipOwnershipLookup(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		path    string
+		setting string
+	}{
+		{name: "missing", path: "/v1/video/generations", setting: `{"task_plugin_key":"doubao_ark_official"}`},
+		{name: "false", path: "/doubao_ark_official/api/v3/contents/generations/tasks", setting: `{"task_plugin_key":"doubao_ark_official","enforce_asset_ownership":false}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			foreignGroup := assetReferenceTestGroup(8, 81, 601, "backend-a", "project-a", "group-foreign")
+			foreignAsset := assetReferenceTestAsset(8, 81, 601, "backend-a", "project-a", "group-foreign", "asset-foreign")
+			queryCount := 0
+			outcome := runAssetReferenceSubmit(t, assetReferenceSubmitFixture{
+				path: tc.path, setting: tc.setting, content: assetReferenceImageContent("asset-foreign"),
+				resources: []*model.AssetResource{foreignGroup, foreignAsset}, ownershipQueries: &queryCount,
+			})
+
+			require.Nil(t, outcome.taskErr, "submission error: %+v", outcome.taskErr)
+			require.Len(t, outcome.calls, 1)
+			assert.Contains(t, string(outcome.calls[0].body), `"url":"asset://asset-foreign"`)
+			assert.Zero(t, queryCount, "legacy channels must not query asset ownership")
+		})
+	}
+}
+
+func TestAssetReferenceAuthorizationScansNestedMediaAndArbitraryStringsOnce(t *testing.T) {
+	group := assetReferenceTestGroup(7, 72, 602, "backend-a", "project-a", "group-owned")
+	resources := []*model.AssetResource{group}
+	for _, assetID := range []string{"image-a", "video-b", "audio-c"} {
+		resources = append(resources, assetReferenceTestAsset(7, 72, 602, "backend-a", "project-a", "group-owned", assetID))
+	}
+	content := []any{
+		map[string]any{"type": "image_url", "image_url": map[string]any{"url": "asset://image-a"}},
+		map[string]any{"type": "video_url", "video_url": map[string]any{"url": "asset://video-b"}},
+		map[string]any{"type": "audio_url", "audio_url": map[string]any{"url": "asset://audio-c"}},
+		map[string]any{"type": "custom", "nested": []any{"asset://image-a", "asset://image-a"}},
+	}
+	queryCount := 0
+	outcome := runAssetReferenceSubmit(t, assetReferenceSubmitFixture{
+		content: content, resources: resources, ownershipQueries: &queryCount,
+	})
+
+	require.Nil(t, outcome.taskErr, "submission error: %+v", outcome.taskErr)
+	require.Len(t, outcome.calls, 1)
+	assert.Equal(t, 2, queryCount, "three unique assets need one asset query and one shared-parent query")
+	for _, assetID := range []string{"image-a", "video-b", "audio-c"} {
+		assert.Contains(t, string(outcome.calls[0].body), "asset://"+assetID)
+	}
+}
+
+func TestAssetReferenceAuthorizationUserTokenAndGenerationChannelMatrix(t *testing.T) {
+	for _, tc := range []struct {
+		name                        string
+		userID, tokenID, channelID  int
+		assetUserID, assetTokenID   int
+		otherInfo, backend, project string
+		channelKey                  string
+		wantAllowed                 bool
+	}{
+		{
+			name: "first user second token first generation channel", userID: 7, tokenID: 71, channelID: 901,
+			assetUserID: 7, assetTokenID: 72, otherInfo: `{"backend_id":"backend-a","project_name":"project-a"}`,
+			backend: "backend-a", project: "project-a", channelKey: "generation-a", wantAllowed: true,
+		},
+		{
+			name: "second user second token second generation channel", userID: 8, tokenID: 82, channelID: 902,
+			assetUserID: 8, assetTokenID: 81, otherInfo: `{"backend_id":"backend-b","project_name":"project-b"}`,
+			backend: "backend-b", project: "project-b", channelKey: "generation-b", wantAllowed: true,
+		},
+		{
+			name: "cross user", userID: 7, tokenID: 71, channelID: 901,
+			assetUserID: 8, assetTokenID: 81, otherInfo: `{"backend_id":"backend-a","project_name":"project-a"}`,
+			backend: "backend-a", project: "project-a", channelKey: "generation-a",
+		},
+		{
+			name: "cross backend and project", userID: 8, tokenID: 82, channelID: 902,
+			assetUserID: 8, assetTokenID: 81, otherInfo: `{"backend_id":"backend-b","project_name":"project-b"}`,
+			backend: "backend-a", project: "project-a", channelKey: "generation-b",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			group := assetReferenceTestGroup(tc.assetUserID, tc.assetTokenID, 602, tc.backend, tc.project, "group-owned")
+			asset := assetReferenceTestAsset(tc.assetUserID, tc.assetTokenID, 602, tc.backend, tc.project, "group-owned", "asset-owned")
+			outcome := runAssetReferenceSubmit(t, assetReferenceSubmitFixture{
+				userID: tc.userID, tokenID: tc.tokenID, channelID: tc.channelID, channelKey: tc.channelKey,
+				otherInfo: tc.otherInfo, content: assetReferenceImageContent("asset-owned"),
+				resources: []*model.AssetResource{group, asset},
+			})
+
+			if tc.wantAllowed {
+				require.Nil(t, outcome.taskErr, "submission error: %+v", outcome.taskErr)
+				require.Len(t, outcome.calls, 1)
+				assert.Equal(t, "Bearer "+tc.channelKey, outcome.calls[0].authorization)
+				return
+			}
+			if assert.NotNil(t, outcome.taskErr) {
+				assert.Equal(t, "asset_reference_forbidden", outcome.taskErr.Code)
+				assert.True(t, outcome.taskErr.NoRetry)
+			}
+			assert.Empty(t, outcome.calls)
+		})
+	}
+}
+
+func TestAssetReferenceAuthorizationRejectsWholeTaskForAnyUnauthorizedReference(t *testing.T) {
+	ownedGroup := assetReferenceTestGroup(7, 71, 602, "backend-a", "project-a", "group-owned")
+	ownedAsset := assetReferenceTestAsset(7, 71, 602, "backend-a", "project-a", "group-owned", "asset-owned")
+	foreignGroup := assetReferenceTestGroup(8, 81, 603, "backend-a", "project-a", "group-foreign")
+	foreignAsset := assetReferenceTestAsset(8, 81, 603, "backend-a", "project-a", "group-foreign", "asset-foreign")
+	content := []any{
+		map[string]any{"type": "image_url", "image_url": map[string]any{"url": "asset://asset-owned"}},
+		map[string]any{"type": "video_url", "video_url": map[string]any{"url": "asset://asset-foreign"}},
+	}
+	outcome := runAssetReferenceSubmit(t, assetReferenceSubmitFixture{
+		content: content, resources: []*model.AssetResource{ownedGroup, ownedAsset, foreignGroup, foreignAsset},
+	})
+
+	if assert.NotNil(t, outcome.taskErr) {
+		assert.Equal(t, "asset_reference_forbidden", outcome.taskErr.Code)
+		assert.NotContains(t, outcome.taskErr.Message, "asset-owned")
+		assert.NotContains(t, outcome.taskErr.Message, "asset-foreign")
+	}
+	assert.Empty(t, outcome.calls, "one unauthorized reference must veto the entire task")
+}

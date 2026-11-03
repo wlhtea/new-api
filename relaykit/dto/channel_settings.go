@@ -17,6 +17,7 @@ type ChannelSettings struct {
 	AllowOfficialTaskDelete   bool   `json:"allow_official_task_delete,omitempty"`
 	AllowAssetUpdate          bool   `json:"allow_asset_update,omitempty"`
 	AllowAssetDelete          bool   `json:"allow_asset_delete,omitempty"`
+	EnforceAssetOwnership     bool   `json:"enforce_asset_ownership,omitempty"`
 	ForceFormat               bool   `json:"force_format,omitempty"`
 	ThinkingToContent         bool   `json:"thinking_to_content,omitempty"`
 	Proxy                     string `json:"proxy"`
