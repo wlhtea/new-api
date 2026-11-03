@@ -21,10 +21,15 @@ import (
 	relaytypes "github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/volcasset"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
-const volcAssetDefaultRegion = "cn-beijing"
+const (
+	volcAssetDefaultRegion    = "cn-beijing"
+	volcAssetMaxResponseBytes = 8 << 20
+)
 
 var volcAssetUnsafeNameRun = regexp.MustCompile(`[^\p{L}\p{N}-]+`)
 
@@ -61,6 +66,10 @@ func beginVolcAssetBilling(c *gin.Context) (*relaycommon.RelayInfo, bool) {
 		return nil, false
 	}
 	info.InitChannelMeta(c)
+	if _, configured := ratio_setting.GetModelPrice(info.OriginModelName, false); !configured {
+		writeVolcAssetError(c, http.StatusBadRequest, "model_price_error", "model price is not configured")
+		return nil, false
+	}
 	priceData, err := helper.ModelPriceHelperPerCall(c, info)
 	if err != nil {
 		writeVolcAssetError(c, http.StatusBadRequest, "model_price_error", "model price is not configured")
@@ -99,11 +108,29 @@ func finishVolcAssetBilling(c *gin.Context, info *relaycommon.RelayInfo) {
 	model.UpdateChannelUsedQuota(info.ChannelId, priceData.Quota)
 }
 
+func volcAssetAuditContent(action, resourceID string, info *relaycommon.RelayInfo) string {
+	content, _ := json.Marshal(struct {
+		Action     string `json:"action"`
+		ResourceID string `json:"resource_id"`
+		ChannelID  int    `json:"channel_id"`
+	}{Action: action, ResourceID: resourceID, ChannelID: info.ChannelId})
+	return string(content)
+}
+
 func auditVolcAssetCreateOrphan(c *gin.Context, info *relaycommon.RelayInfo, status int, resourceID, cause string) {
 	common.SysError(common.LogText("Volcengine CreateAsset orphan fail-closed: resource_id=%q cause=%s", resourceID, cause))
 	model.RecordAuditLog(c, model.AuditLog{
 		UserId: info.UserId, ActorRole: c.GetInt("role"), Category: model.AuditCategorySecurity,
-		Action: "volc_asset.create_asset_orphan", Content: "upstream CreateAsset succeeded without durable ownership registration",
+		Action: "volc_asset.create_asset_orphan", Content: volcAssetAuditContent(volcasset.ActionCreateAsset, resourceID, info),
+		Status: status, Success: false,
+	})
+}
+
+func auditVolcAssetCreateGroupOrphan(c *gin.Context, info *relaycommon.RelayInfo, status int, resourceID, cause string) {
+	common.SysError(common.LogText("Volcengine CreateAssetGroup orphan fail-closed: resource_id=%q cause=%s", resourceID, cause))
+	model.RecordAuditLog(c, model.AuditLog{
+		UserId: info.UserId, ActorRole: c.GetInt("role"), Category: model.AuditCategorySecurity,
+		Action: "volc_asset.create_asset_group_orphan", Content: volcAssetAuditContent(volcasset.ActionCreateAssetGroup, resourceID, info),
 		Status: status, Success: false,
 	})
 }
@@ -303,6 +330,154 @@ func testVolcAssetGetFallback(ctx context.Context, channel *model.Channel, profi
 	return parseVolcAssetProbeResponse(response.StatusCode, responseBody)
 }
 
+func volcAssetRequestedIDs(body map[string]any, key string) ([]string, bool, error) {
+	value, exists := body[key]
+	if !exists {
+		return nil, false, nil
+	}
+	raw, ok := value.([]any)
+	if !ok {
+		return nil, true, fmt.Errorf("%s must be an array of strings", key)
+	}
+	ids := make([]string, 0, len(raw))
+	for _, entry := range raw {
+		id, ok := entry.(string)
+		if !ok {
+			return nil, true, fmt.Errorf("%s must be an array of strings", key)
+		}
+		ids = append(ids, id)
+	}
+	return ids, true, nil
+}
+
+func volcAssetOwnedCandidateIDs(scope model.AssetResourceListScope, resourceType string) ([]string, error) {
+	query := model.DB.Model(&model.AssetResource{}).Where(
+		"user_id = ? AND channel_id = ? AND backend_id = ? AND project_name = ? AND resource_type = ?",
+		scope.UserID, scope.ChannelID, scope.BackendID, scope.ProjectName, resourceType,
+	)
+	if resourceType == model.AssetResourceTypeAsset && scope.GroupID != "" {
+		query = query.Where("group_id = ?", scope.GroupID)
+	}
+	var resources []model.AssetResource
+	if err := query.Order("id").Find(&resources).Error; err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(resources))
+	for _, resource := range resources {
+		ids = append(ids, resource.ResourceID)
+	}
+	return ids, nil
+}
+
+// prepareVolcAssetListFilter applies ownership before any upstream call. The
+// returned set is also used to reject unexpected IDs in an upstream response.
+func prepareVolcAssetListFilter(logicalAction string, body map[string]any, scope model.AssetResourceListScope) (map[string]struct{}, error) {
+	allowed := make(map[string]struct{})
+	if scope.BackendID == "" || scope.ProjectName == "" {
+		return allowed, fmt.Errorf("asset list ownership scope is incomplete")
+	}
+	var resourceType, filterKey string
+	switch logicalAction {
+	case volcasset.ActionListAssetGroups:
+		resourceType = model.AssetResourceTypeGroup
+		filterKey = "GroupIds"
+	case volcasset.ActionListAssets:
+		resourceType = model.AssetResourceTypeAsset
+		filterKey = "AssetIds"
+		if rawGroupID, exists := body["GroupId"]; exists {
+			groupID, ok := rawGroupID.(string)
+			if !ok {
+				return allowed, fmt.Errorf("GroupId must be a string")
+			}
+			scope.GroupID = strings.TrimSpace(groupID)
+		}
+	default:
+		return allowed, fmt.Errorf("unsupported asset list action")
+	}
+	candidates, requested, err := volcAssetRequestedIDs(body, filterKey)
+	if err != nil {
+		return allowed, err
+	}
+	if !requested {
+		candidates, err = volcAssetOwnedCandidateIDs(scope, resourceType)
+		if err != nil {
+			return allowed, err
+		}
+	}
+	var owned model.AssetResourceIDSet
+	if resourceType == model.AssetResourceTypeGroup {
+		owned, err = model.FilterOwnedAssetResourceIDsWithTx(model.DB, scope, candidates, nil)
+	} else {
+		owned, err = model.FilterOwnedAssetResourceIDsWithTx(model.DB, scope, nil, candidates)
+	}
+	if err != nil {
+		return allowed, err
+	}
+	ids := owned.GroupIDs
+	if resourceType == model.AssetResourceTypeAsset {
+		ids = owned.AssetIDs
+	}
+	for _, id := range ids {
+		allowed[id] = struct{}{}
+	}
+	body[filterKey] = ids
+	return allowed, nil
+}
+
+func writeEmptyVolcAssetList(c *gin.Context, body map[string]any) {
+	pageNumber := any(1)
+	if value, exists := body["PageNumber"]; exists {
+		pageNumber = value
+	}
+	pageSize := any(10)
+	if value, exists := body["PageSize"]; exists {
+		pageSize = value
+	}
+	c.AbortWithStatusJSON(http.StatusOK, gin.H{
+		"ResponseMetadata": gin.H{"RequestId": c.GetString(common.RequestIdKey)},
+		"Result":           gin.H{"Items": []any{}, "PageNumber": pageNumber, "PageSize": pageSize, "TotalCount": 0},
+	})
+}
+
+func filterVolcAssetListResponse(responseBody []byte, allowed map[string]struct{}) ([]byte, error) {
+	var envelope map[string]any
+	if err := json.Unmarshal(responseBody, &envelope); err != nil || envelope == nil {
+		return nil, fmt.Errorf("invalid upstream list response")
+	}
+	result, _ := envelope["Result"].(map[string]any)
+	if result == nil {
+		result = make(map[string]any)
+		envelope["Result"] = result
+	}
+	items := make([]any, 0)
+	if rawItems, exists := result["Items"]; exists && rawItems != nil {
+		var ok bool
+		items, ok = rawItems.([]any)
+		if !ok {
+			return nil, fmt.Errorf("invalid upstream list items")
+		}
+	}
+	filtered := make([]any, 0, len(items))
+	for _, rawItem := range items {
+		item, ok := rawItem.(map[string]any)
+		if !ok {
+			continue
+		}
+		id, ok := item["Id"].(string)
+		if !ok {
+			continue
+		}
+		if _, owned := allowed[id]; owned {
+			filtered = append(filtered, item)
+		}
+	}
+	result["Items"] = filtered
+	if _, exists := result["TotalCount"]; exists {
+		result["TotalCount"] = len(filtered)
+	}
+	return json.Marshal(envelope)
+}
+
 // RelayVolcAsset relays one logical asset action through the selected channel.
 // The official signed root route and the Bearer /v1/assets route share this
 // handler after their respective authentication and distribution middleware.
@@ -340,28 +515,6 @@ func RelayVolcAsset(c *gin.Context) {
 		return
 	}
 	settings := channel.GetSetting()
-	if (strings.HasPrefix(logicalAction, "Update") && !settings.AllowAssetUpdate) ||
-		(strings.HasPrefix(logicalAction, "Delete") && !settings.AllowAssetDelete) {
-		writeVolcAssetError(c, http.StatusForbidden, "permission_denied", "asset update/delete is disabled for this channel")
-		return
-	}
-
-	channelKey := common.GetContextKeyString(c, constant.ContextKeyChannelKey)
-	if channelKey == "" {
-		key, _, apiErr := channel.GetNextEnabledKey()
-		if apiErr != nil {
-			writeVolcAssetError(c, http.StatusBadGateway, "ChannelUnavailable", "no enabled channel key is available")
-			return
-		}
-		channelKey = key
-	}
-	keyParts := strings.SplitN(strings.TrimSpace(channelKey), "|", 2)
-	if len(keyParts) != 2 || strings.TrimSpace(keyParts[0]) == "" || keyParts[1] == "" {
-		writeVolcAssetError(c, http.StatusBadGateway, "InvalidChannelCredential", "channel key must use AccessKey|SecretKey format")
-		return
-	}
-	accessKey := strings.TrimSpace(keyParts[0])
-	secretKey := keyParts[1]
 
 	var body []byte
 	if originalBody, ok := middleware.GetVolcAssetOriginalBody(c); ok {
@@ -385,15 +538,131 @@ func RelayVolcAsset(c *gin.Context) {
 			return
 		}
 	}
+	if bodyMap == nil {
+		writeVolcAssetError(c, http.StatusBadRequest, "InvalidRequest", "body must be a JSON object")
+		return
+	}
 	delete(bodyMap, "model")
+	projectName, _ := otherInfo["project_name"].(string)
+	projectName = strings.TrimSpace(projectName)
+	if requestedProject, exists := bodyMap["ProjectName"]; exists && requestedProject != "" && requestedProject != projectName {
+		writeVolcAssetError(c, http.StatusNotFound, "ResourceNotFound", "asset resource not found")
+		return
+	}
+	if projectName != "" {
+		bodyMap["ProjectName"] = projectName
+	}
+
+	listAction := logicalAction == volcasset.ActionListAssetGroups || logicalAction == volcasset.ActionListAssets
+	var listAllowed map[string]struct{}
+	if listAction {
+		backendID, _ := otherInfo["backend_id"].(string)
+		listAllowed, err = prepareVolcAssetListFilter(logicalAction, bodyMap, model.AssetResourceListScope{
+			UserID: common.GetContextKeyInt(c, constant.ContextKeyUserId), ChannelID: channel.Id,
+			BackendID: strings.TrimSpace(backendID), ProjectName: projectName,
+		})
+		if err != nil {
+			writeVolcAssetError(c, http.StatusBadRequest, "InvalidRequest", "asset list cannot be safely scoped to owned resources")
+			return
+		}
+	}
+
+	resourceType := ""
+	switch logicalAction {
+	case volcasset.ActionGetAssetGroup, volcasset.ActionUpdateAssetGroup, volcasset.ActionDeleteAssetGroup:
+		resourceType = model.AssetResourceTypeGroup
+	case volcasset.ActionGetAsset, volcasset.ActionUpdateAsset, volcasset.ActionDeleteAsset:
+		resourceType = model.AssetResourceTypeAsset
+	}
+	if resourceType != "" {
+		resourceID, _ := bodyMap["Id"].(string)
+		backendID, _ := otherInfo["backend_id"].(string)
+		_, err = model.AuthorizeAssetResourceWithTx(model.DB, model.AssetResourceAccess{
+			UserID: common.GetContextKeyInt(c, constant.ContextKeyUserId), ChannelID: channel.Id,
+			BackendID: strings.TrimSpace(backendID), ProjectName: projectName,
+			ResourceType: resourceType, ResourceID: strings.TrimSpace(resourceID),
+		})
+		if err != nil {
+			writeVolcAssetError(c, http.StatusNotFound, "ResourceNotFound", "asset resource not found")
+			return
+		}
+	}
+	if (strings.HasPrefix(logicalAction, "Update") && !settings.AllowAssetUpdate) ||
+		(strings.HasPrefix(logicalAction, "Delete") && !settings.AllowAssetDelete) {
+		writeVolcAssetError(c, http.StatusForbidden, "permission_denied", "asset update/delete is disabled for this channel")
+		return
+	}
+	channelPinned := false
+	if logicalAction == volcasset.ActionCreateAsset {
+		groupID, _ := bodyMap["GroupId"].(string)
+		backendID, _ := otherInfo["backend_id"].(string)
+		fixedChannelID, resolveErr := model.ResolveAssetCreateChannelWithTx(model.DB, model.AssetCreateScope{
+			UserID:    common.GetContextKeyInt(c, constant.ContextKeyUserId),
+			BackendID: strings.TrimSpace(backendID), ProjectName: projectName, GroupID: strings.TrimSpace(groupID),
+		})
+		if resolveErr != nil {
+			writeVolcAssetError(c, http.StatusNotFound, "ResourceNotFound", "asset resource not found")
+			return
+		}
+		if fixedChannelID != channel.Id {
+			fixedChannel, channelErr := model.CacheGetChannel(fixedChannelID)
+			if channelErr != nil || fixedChannel.Type != constant.ChannelTypeVolcAssets || fixedChannel.Status != common.ChannelStatusEnabled {
+				writeVolcAssetError(c, http.StatusNotFound, "ResourceNotFound", "asset resource not found")
+				return
+			}
+			fixedOtherInfo := fixedChannel.GetOtherInfo()
+			fixedBackendID, _ := fixedOtherInfo["backend_id"].(string)
+			fixedProjectName, _ := fixedOtherInfo["project_name"].(string)
+			fixedProtocol, _ := fixedOtherInfo["protocol"].(string)
+			fixedProfile, profileErr := volcasset.ResolveProfile(fixedProtocol)
+			if profileErr != nil || fixedProfile.Protocol != profile.Protocol ||
+				strings.TrimSpace(fixedBackendID) != strings.TrimSpace(backendID) || strings.TrimSpace(fixedProjectName) != projectName {
+				writeVolcAssetError(c, http.StatusNotFound, "ResourceNotFound", "asset resource not found")
+				return
+			}
+			channel = fixedChannel
+			otherInfo = fixedOtherInfo
+			profile = fixedProfile
+			settings = channel.GetSetting()
+			channelPinned = true
+		}
+	}
+
+	channelKey := ""
+	if !channelPinned {
+		channelKey = common.GetContextKeyString(c, constant.ContextKeyChannelKey)
+	}
+	keyIndex := 0
+	if channelKey == "" {
+		key, index, apiErr := channel.GetNextEnabledKey()
+		if apiErr != nil {
+			writeVolcAssetError(c, http.StatusBadGateway, "ChannelUnavailable", "no enabled channel key is available")
+			return
+		}
+		channelKey = key
+		keyIndex = index
+	}
+	keyParts := strings.SplitN(strings.TrimSpace(channelKey), "|", 2)
+	if len(keyParts) != 2 || strings.TrimSpace(keyParts[0]) == "" || keyParts[1] == "" {
+		writeVolcAssetError(c, http.StatusBadGateway, "InvalidChannelCredential", "channel key must use AccessKey|SecretKey format")
+		return
+	}
+	accessKey := strings.TrimSpace(keyParts[0])
+	secretKey := keyParts[1]
+	common.SetContextKey(c, constant.ContextKeyChannelId, channel.Id)
+	common.SetContextKey(c, constant.ContextKeyChannelName, channel.Name)
+	common.SetContextKey(c, constant.ContextKeyChannelType, channel.Type)
+	common.SetContextKey(c, constant.ContextKeyChannelCreateTime, channel.CreatedTime)
+	common.SetContextKey(c, constant.ContextKeyChannelSetting, channel.GetSetting())
+	common.SetContextKey(c, constant.ContextKeyChannelOtherSetting, channel.GetOtherSettings())
+	common.SetContextKey(c, constant.ContextKeyChannelKey, channelKey)
+	common.SetContextKey(c, constant.ContextKeyChannelBaseUrl, channel.GetBaseURL())
+	common.SetContextKey(c, constant.ContextKeyChannelIsMultiKey, channel.ChannelInfo.IsMultiKey)
+	common.SetContextKey(c, constant.ContextKeyChannelMultiKeyIndex, keyIndex)
+
 	if logicalAction == volcasset.ActionCreateAsset {
 		customName, _ := bodyMap["Name"].(string)
 		bodyMap["Name"] = buildVolcAssetName(c, customName)
-	}
-	if projectName, ok := otherInfo["project_name"].(string); ok && strings.TrimSpace(projectName) != "" {
-		if current, exists := bodyMap["ProjectName"]; !exists || current == "" {
-			bodyMap["ProjectName"] = strings.TrimSpace(projectName)
-		}
 	}
 	forwardBody, err := json.Marshal(bodyMap)
 	if err != nil {
@@ -448,6 +717,10 @@ func RelayVolcAsset(c *gin.Context) {
 		return
 	}
 	defer finishVolcAssetBilling(c, billingInfo)
+	if listAction && len(listAllowed) == 0 {
+		writeEmptyVolcAssetList(c, bodyMap)
+		return
+	}
 
 	client, err := service.GetHttpClientWithProxySettings(channel.GetSetting().Proxy, channel.GetSetting())
 	if err != nil {
@@ -460,36 +733,63 @@ func RelayVolcAsset(c *gin.Context) {
 		return
 	}
 	defer response.Body.Close()
-	responseBody, err := io.ReadAll(response.Body)
+	responseBody, err := io.ReadAll(io.LimitReader(response.Body, volcAssetMaxResponseBytes+1))
 	if err != nil {
 		writeVolcAssetError(c, http.StatusBadGateway, "UpstreamResponseFailed", "failed to read upstream response")
 		return
 	}
-	if logicalAction == volcasset.ActionCreateAsset && parseVolcAssetProbeResponse(response.StatusCode, responseBody) == nil {
+	if len(responseBody) > volcAssetMaxResponseBytes {
+		writeVolcAssetError(c, http.StatusBadGateway, "UpstreamResponseTooLarge", "upstream response exceeded the 8 MiB limit")
+		return
+	}
+	if listAction && parseVolcAssetProbeResponse(response.StatusCode, responseBody) == nil {
+		responseBody, err = filterVolcAssetListResponse(responseBody, listAllowed)
+		if err != nil {
+			writeVolcAssetError(c, http.StatusBadGateway, "UpstreamResponseFailed", "failed to validate upstream list response")
+			return
+		}
+	}
+	createAsset := logicalAction == volcasset.ActionCreateAsset
+	createGroup := logicalAction == volcasset.ActionCreateAssetGroup
+	if (createAsset || createGroup) && parseVolcAssetProbeResponse(response.StatusCode, responseBody) == nil {
 		var envelope struct {
 			Result struct {
 				ID string `json:"Id"`
 			} `json:"Result"`
 		}
 		_ = json.Unmarshal(responseBody, &envelope)
-		if strings.TrimSpace(envelope.Result.ID) == "" {
-			auditVolcAssetCreateOrphan(c, billingInfo, http.StatusBadGateway, "", "upstream success response has no asset ID")
-			writeVolcAssetError(c, http.StatusBadGateway, "UpstreamResponseFailed", "upstream CreateAsset response did not include an asset ID")
+		resourceID := strings.TrimSpace(envelope.Result.ID)
+		if resourceID == "" {
+			if createAsset {
+				auditVolcAssetCreateOrphan(c, billingInfo, http.StatusBadGateway, "", "upstream success response has no asset ID")
+			} else {
+				auditVolcAssetCreateGroupOrphan(c, billingInfo, http.StatusBadGateway, "", "upstream success response has no group ID")
+			}
+			writeVolcAssetError(c, http.StatusBadGateway, "UpstreamResponseFailed", "upstream create response did not include a resource ID")
 			return
 		}
 		projectName, _ := bodyMap["ProjectName"].(string)
-		groupID, _ := bodyMap["GroupId"].(string)
 		backendID, _ := otherInfo["backend_id"].(string)
-		resourceID := strings.TrimSpace(envelope.Result.ID)
-		recordErr := model.RecordAssetResourceWithTx(model.DB, &model.AssetResource{
-			UserID: billingInfo.UserId, CreatorTokenID: billingInfo.TokenId, ChannelID: billingInfo.ChannelId,
-			BackendID: strings.TrimSpace(backendID), ProjectName: strings.TrimSpace(projectName),
-			ResourceType: model.AssetResourceTypeAsset, ResourceID: resourceID,
-			GroupID: strings.TrimSpace(groupID),
+		resourceType := model.AssetResourceTypeGroup
+		groupID := ""
+		if createAsset {
+			resourceType = model.AssetResourceTypeAsset
+			groupID, _ = bodyMap["GroupId"].(string)
+		}
+		recordErr := model.DB.Transaction(func(tx *gorm.DB) error {
+			return model.RecordAssetResourceWithTx(tx, &model.AssetResource{
+				UserID: billingInfo.UserId, CreatorTokenID: billingInfo.TokenId, ChannelID: billingInfo.ChannelId,
+				BackendID: strings.TrimSpace(backendID), ProjectName: strings.TrimSpace(projectName),
+				ResourceType: resourceType, ResourceID: resourceID, GroupID: strings.TrimSpace(groupID),
+			})
 		})
 		if recordErr != nil {
-			auditVolcAssetCreateOrphan(c, billingInfo, http.StatusInternalServerError, resourceID, recordErr.Error())
-			writeVolcAssetError(c, http.StatusInternalServerError, "AssetOwnershipRegistrationFailed", "failed to register upstream asset ownership")
+			if createAsset {
+				auditVolcAssetCreateOrphan(c, billingInfo, http.StatusInternalServerError, resourceID, recordErr.Error())
+			} else {
+				auditVolcAssetCreateGroupOrphan(c, billingInfo, http.StatusInternalServerError, resourceID, recordErr.Error())
+			}
+			writeVolcAssetError(c, http.StatusInternalServerError, "AssetOwnershipRegistrationFailed", "failed to register upstream resource ownership")
 			return
 		}
 	}

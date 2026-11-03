@@ -79,10 +79,20 @@ func setupVolcAssetRouterTest(t *testing.T) (*model.Token, *model.Channel) {
 	channel := &model.Channel{
 		Id: 4201, Type: constant.ChannelTypeVolcAssets, Key: "fake-upstream-key",
 		Status: common.ChannelStatusEnabled, Name: "volc assets", Models: middleware.VolcAssetRoutingModel,
-		Group: "default",
+		Group: "default", OtherInfo: `{"protocol":"ark","project_name":"router-project","backend_id":"router-backend"}`,
 	}
 	require.NoError(t, database.Create(channel).Error)
 	require.NoError(t, channel.AddAbilities(database))
+	require.NoError(t, model.RecordAssetResourceWithTx(database, &model.AssetResource{
+		UserID: token.UserId, CreatorTokenID: token.Id, ChannelID: channel.Id,
+		BackendID: "router-backend", ProjectName: "router-project",
+		ResourceType: model.AssetResourceTypeGroup, ResourceID: "group-id",
+	}))
+	require.NoError(t, model.RecordAssetResourceWithTx(database, &model.AssetResource{
+		UserID: token.UserId, CreatorTokenID: token.Id, ChannelID: channel.Id,
+		BackendID: "router-backend", ProjectName: "router-project",
+		ResourceType: model.AssetResourceTypeAsset, ResourceID: "asset-id", GroupID: "group-id",
+	}))
 	return token, channel
 }
 
@@ -313,6 +323,7 @@ func TestVolcAssetCreateAssetRecordsOwnership(t *testing.T) {
 	channel.Key = "ownership-ak|ownership-sk"
 	channel.OtherInfo = `{"protocol":"ark","project_name":"ownership-project","backend_id":"ownership-backend"}`
 	require.NoError(t, model.DB.Save(channel).Error)
+	require.NoError(t, model.DB.Where("channel_id = ?", channel.Id).Delete(&model.AssetResource{}).Error)
 	require.NoError(t, model.RecordAssetResourceWithTx(model.DB, &model.AssetResource{
 		UserID: token.UserId, CreatorTokenID: token.Id, ChannelID: channel.Id,
 		BackendID: "ownership-backend", ProjectName: "ownership-project",
@@ -358,6 +369,7 @@ func TestVolcAssetCreateAssetMissingUpstreamIDFailsClosed(t *testing.T) {
 	channel.Key = "ownership-ak|ownership-sk"
 	channel.OtherInfo = `{"protocol":"ark","project_name":"ownership-project","backend_id":"ownership-backend"}`
 	require.NoError(t, model.DB.Save(channel).Error)
+	require.NoError(t, model.DB.Where("channel_id = ?", channel.Id).Delete(&model.AssetResource{}).Error)
 	require.NoError(t, model.RecordAssetResourceWithTx(model.DB, &model.AssetResource{
 		UserID: token.UserId, CreatorTokenID: token.Id, ChannelID: channel.Id,
 		BackendID: "ownership-backend", ProjectName: "ownership-project",
@@ -401,6 +413,7 @@ func TestVolcAssetCreateAssetOwnershipRecordFailureFailsClosed(t *testing.T) {
 	channel.Key = "ownership-ak|ownership-sk"
 	channel.OtherInfo = `{"protocol":"ark","project_name":"ownership-project","backend_id":"ownership-backend"}`
 	require.NoError(t, model.DB.Save(channel).Error)
+	require.NoError(t, model.DB.Where("channel_id = ?", channel.Id).Delete(&model.AssetResource{}).Error)
 	require.NoError(t, model.RecordAssetResourceWithTx(model.DB, &model.AssetResource{
 		UserID: token.UserId, CreatorTokenID: token.Id, ChannelID: channel.Id,
 		BackendID: "ownership-backend", ProjectName: "ownership-project",
@@ -430,6 +443,12 @@ func TestVolcAssetCreateAssetOwnershipRecordFailureFailsClosed(t *testing.T) {
 	assert.Equal(t, token.UserId, audit.UserId)
 	assert.Equal(t, http.StatusInternalServerError, audit.Status)
 	assert.False(t, audit.Success)
+	assert.Contains(t, audit.Content, `"resource_id":"record-failure-asset-id"`)
+	assert.Contains(t, audit.Content, `"action":"CreateAsset"`)
+	assert.Contains(t, audit.Content, fmt.Sprintf(`"channel_id":%d`, channel.Id))
+	assert.NotContains(t, audit.Content, "ownership-ak")
+	assert.NotContains(t, audit.Content, "ownership-sk")
+	assert.NotContains(t, audit.Content, token.Key)
 }
 
 func TestVolcAssetCreateAssetUsesTraceableSanitizedName(t *testing.T) {
@@ -450,6 +469,7 @@ func TestVolcAssetCreateAssetUsesTraceableSanitizedName(t *testing.T) {
 	channel.Key = "naming-ak|naming-sk"
 	channel.OtherInfo = `{"protocol":"ark","project_name":"ownership-project","backend_id":"ownership-backend"}`
 	require.NoError(t, model.DB.Save(channel).Error)
+	require.NoError(t, model.DB.Where("channel_id = ?", channel.Id).Delete(&model.AssetResource{}).Error)
 	require.NoError(t, model.RecordAssetResourceWithTx(model.DB, &model.AssetResource{
 		UserID: token.UserId, CreatorTokenID: token.Id, ChannelID: channel.Id,
 		BackendID: "ownership-backend", ProjectName: "ownership-project",
@@ -571,7 +591,7 @@ func TestVolcAssetRootProductionRouteReSignsForDramartProfile(t *testing.T) {
 	baseURL := upstream.URL
 	channel.BaseURL = &baseURL
 	channel.Key = "dramart-upstream-ak|dramart-upstream-sk"
-	channel.OtherInfo = `{"protocol":"dramart","project_name":"dramart-project"}`
+	channel.OtherInfo = `{"protocol":"dramart","project_name":"router-project","backend_id":"router-backend"}`
 	require.NoError(t, model.DB.Save(channel).Error)
 
 	engine := gin.New()

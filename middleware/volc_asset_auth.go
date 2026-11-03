@@ -2,9 +2,11 @@ package middleware
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -50,6 +52,44 @@ func GetVolcAssetOriginalBody(c *gin.Context) ([]byte, bool) {
 		return nil, false
 	}
 	return bytes.Clone(body), true
+}
+
+// ValidateVolcAssetJSONBody rejects null and non-object JSON before bearer
+// model authorization can turn an empty model into a different error.
+func ValidateVolcAssetJSONBody() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if !strings.HasPrefix(c.Request.URL.Path, "/v1/assets/") {
+			c.Next()
+			return
+		}
+		storage, err := common.GetBodyStorage(c)
+		if err != nil {
+			volcasset.WriteError(c, http.StatusBadRequest, "InvalidRequest", "body must be a JSON object")
+			c.Abort()
+			return
+		}
+		body, err := io.ReadAll(storage)
+		if err != nil {
+			volcasset.WriteError(c, http.StatusBadRequest, "InvalidRequest", "body must be a JSON object")
+			c.Abort()
+			return
+		}
+		if len(bytes.TrimSpace(body)) > 0 {
+			var payload map[string]any
+			if err := json.Unmarshal(body, &payload); err != nil || payload == nil {
+				volcasset.WriteError(c, http.StatusBadRequest, "InvalidRequest", "body must be a JSON object")
+				c.Abort()
+				return
+			}
+		}
+		if _, err = storage.Seek(0, io.SeekStart); err != nil {
+			volcasset.WriteError(c, http.StatusBadRequest, "InvalidRequest", "body must be a JSON object")
+			c.Abort()
+			return
+		}
+		c.Request.Body = storage
+		c.Next()
+	}
 }
 
 // VolcAssetTokenAuth authenticates official Volcengine asset requests.
