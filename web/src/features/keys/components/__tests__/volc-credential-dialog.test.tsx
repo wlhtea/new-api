@@ -82,7 +82,7 @@ const token = apiKeySchema.parse({
 const i18n = createInstance()
 await i18n.init({
   lng: 'en',
-  resources: { en: { translation: {} } },
+  resources: { en: { translation: {} }, zh: { translation: {} } },
   initAsync: false,
 })
 const clients: QueryClient[] = []
@@ -146,8 +146,9 @@ beforeEach(() => {
   vi.spyOn(api, 'get').mockResolvedValue({ data: { success: true, data: {} } })
 })
 
-afterEach(() => {
+afterEach(async () => {
   cleanup()
+  await i18n.changeLanguage('en')
   vi.restoreAllMocks()
   localStorage.clear()
   clients.splice(0).forEach((client) => client.clear())
@@ -711,4 +712,159 @@ test('continuous token switches ignore stale rotation failures and superseded lo
     screen.queryByDisplayValue(token8Credential.secret_key)
   ).not.toBeInTheDocument()
   expect(closeButton).toBeEnabled()
+})
+
+test('language changes during a deferred rotation preserve locks and show only the rotated credential', async () => {
+  const rotatedCredential = {
+    access_key: 'AKLT-language-rotation',
+    secret_key: 'language-rotation-secret',
+  }
+  const loadPath = '/api/token/7/volc-key'
+  const regeneratePath = '/api/token/7/volc-key/regenerate'
+  const rotation = deferred<ReturnType<typeof credentialResponse>>()
+  const post = vi.spyOn(api, 'post').mockImplementation(async (url) => {
+    if (url === loadPath) {
+      return credentialResponse({
+        access_key: ACCESS_KEY,
+        secret_key: SECRET_KEY,
+      })
+    }
+    if (url === regeneratePath) return rotation.promise
+    throw new Error(`Unexpected POST ${url}`)
+  })
+  const user = userEvent.setup()
+  const onOpenChange = vi.fn()
+  const renderDialog = () => (
+    <I18nextProvider i18n={i18n}>
+      <VolcCredentialDialog open onOpenChange={onOpenChange} tokenId={7} />
+      <Toaster />
+    </I18nextProvider>
+  )
+  const view = render(renderDialog())
+  expect(await screen.findByDisplayValue(SECRET_KEY)).toBeVisible()
+  const mainDialog = screen.getByRole('dialog', { name: 'Volc AK/SK' })
+  const getCloseButton = () =>
+    within(mainDialog).getAllByRole('button', {
+      name: 'Close',
+      hidden: true,
+    })[0]
+
+  await user.click(screen.getByRole('button', { name: 'Rotate AK/SK' }))
+  const confirmation = await screen.findByRole('alertdialog', {
+    name: 'Rotate Volc AK/SK?',
+  })
+  await user.click(within(confirmation).getByRole('button', { name: 'Rotate' }))
+  await waitFor(() =>
+    expect(post).toHaveBeenCalledWith('/api/token/7/volc-key/regenerate')
+  )
+  expect(getCloseButton()).toBeDisabled()
+
+  await act(async () => {
+    await i18n.changeLanguage('zh')
+  })
+  view.rerender(renderDialog())
+
+  expect(post.mock.calls.filter(([url]) => url === loadPath)).toHaveLength(1)
+  expect(
+    post.mock.calls.filter(([url]) => url === regeneratePath)
+  ).toHaveLength(1)
+  expect(getCloseButton()).toBeDisabled()
+  expect(onOpenChange).not.toHaveBeenCalled()
+  const lockedConfirmation = screen.getByRole('alertdialog', {
+    name: 'Rotate Volc AK/SK?',
+  })
+  const lockedRotate = within(lockedConfirmation).getByRole('button', {
+    name: 'Rotate',
+  })
+  expect(lockedRotate).toBeDisabled()
+  fireEvent.click(lockedRotate)
+  fireEvent.click(getCloseButton())
+  expect(
+    post.mock.calls.filter(([url]) => url === regeneratePath)
+  ).toHaveLength(1)
+  expect(onOpenChange).not.toHaveBeenCalled()
+
+  await act(async () => {
+    rotation.resolve(credentialResponse(rotatedCredential))
+    await rotation.promise
+  })
+  expect(
+    await screen.findByDisplayValue(rotatedCredential.secret_key)
+  ).toBeVisible()
+  expect(screen.queryByDisplayValue(SECRET_KEY)).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('alertdialog', { name: 'Rotate Volc AK/SK?' })
+  ).not.toBeInTheDocument()
+  expect(getCloseButton()).toBeEnabled()
+  expect(post.mock.calls.filter(([url]) => url === loadPath)).toHaveLength(1)
+  expect(
+    post.mock.calls.filter(([url]) => url === regeneratePath)
+  ).toHaveLength(1)
+})
+
+test('a rotation rejection after a language change reports the error and releases only the current lock', async () => {
+  const loadPath = '/api/token/7/volc-key'
+  const regeneratePath = '/api/token/7/volc-key/regenerate'
+  const rotation = deferred<ReturnType<typeof credentialResponse>>()
+  const post = vi.spyOn(api, 'post').mockImplementation(async (url) => {
+    if (url === loadPath) {
+      return credentialResponse({
+        access_key: ACCESS_KEY,
+        secret_key: SECRET_KEY,
+      })
+    }
+    if (url === regeneratePath) return rotation.promise
+    throw new Error(`Unexpected POST ${url}`)
+  })
+  const user = userEvent.setup()
+  const onOpenChange = vi.fn()
+  const renderDialog = () => (
+    <I18nextProvider i18n={i18n}>
+      <VolcCredentialDialog open onOpenChange={onOpenChange} tokenId={7} />
+      <Toaster />
+    </I18nextProvider>
+  )
+  const view = render(renderDialog())
+  expect(await screen.findByDisplayValue(SECRET_KEY)).toBeVisible()
+  const mainDialog = screen.getByRole('dialog', { name: 'Volc AK/SK' })
+
+  await user.click(screen.getByRole('button', { name: 'Rotate AK/SK' }))
+  const confirmation = await screen.findByRole('alertdialog', {
+    name: 'Rotate Volc AK/SK?',
+  })
+  await user.click(within(confirmation).getByRole('button', { name: 'Rotate' }))
+  await waitFor(() =>
+    expect(post).toHaveBeenCalledWith('/api/token/7/volc-key/regenerate')
+  )
+
+  await act(async () => {
+    await i18n.changeLanguage('zh')
+  })
+  view.rerender(renderDialog())
+  await act(async () => {
+    rotation.reject(new Error('language switch rotation failed'))
+    await rotation.promise.catch(() => undefined)
+  })
+
+  expect(
+    await screen.findByText('language switch rotation failed')
+  ).toBeVisible()
+  expect(screen.queryByDisplayValue(SECRET_KEY)).not.toBeInTheDocument()
+  expect(post.mock.calls.filter(([url]) => url === loadPath)).toHaveLength(1)
+  expect(
+    post.mock.calls.filter(([url]) => url === regeneratePath)
+  ).toHaveLength(1)
+  const currentConfirmation = screen.getByRole('alertdialog', {
+    name: 'Rotate Volc AK/SK?',
+  })
+  expect(
+    within(currentConfirmation).getByRole('button', { name: 'Rotate' })
+  ).toBeEnabled()
+  const closeButton = within(mainDialog).getAllByRole('button', {
+    name: 'Close',
+    hidden: true,
+  })[0]
+  expect(closeButton).toBeEnabled()
+  await user.click(closeButton)
+  expect(onOpenChange).toHaveBeenCalledWith(false)
 })

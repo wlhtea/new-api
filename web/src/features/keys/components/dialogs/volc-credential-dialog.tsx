@@ -101,15 +101,20 @@ export function VolcCredentialDialog({
     }
   }, [t, tokenId])
 
+  const loadCredentialRef = useRef(loadCredential)
+  useEffect(() => {
+    loadCredentialRef.current = loadCredential
+  }, [loadCredential])
+
   useEffect(() => {
     clearCredential()
     if (open && tokenId) {
-      void loadCredential()
+      void loadCredentialRef.current()
     }
     return () => {
       requestEpoch.current += 1
     }
-  }, [clearCredential, loadCredential, open, tokenId])
+  }, [clearCredential, open, tokenId])
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen && rotatingRef.current) return
