@@ -7375,6 +7375,7 @@
     "The VolcAssets API version is fixed for this integration.": "В этой интеграции используется фиксированная версия API VolcAssets.",
     "Allow asset updates": "Разрешить обновление ресурсов",
     "Allow asset deletion": "Разрешить удаление ресурсов",
+    "Enforce asset ownership": "Принудительно проверять владение ресурсами",
     "Volc AK/SK": "Ключи Volc AK/SK",
     "Use this virtual API key to obtain the complete Volcengine AK/SK. The secret is available only in this dialog.": "Используйте этот виртуальный ключ API, чтобы получить полные ключи Volcengine AK/SK. Секретный ключ доступен только в этом диалоге.",
     "Loading Volc AK/SK...": "Загрузка ключей Volc AK/SK...",

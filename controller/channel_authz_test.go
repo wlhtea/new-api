@@ -2,6 +2,7 @@ package controller
 
 import (
 	"bytes"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -10,6 +11,8 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/pkg/jsplugin"
+	"github.com/QuantumNous/new-api/service/authz"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -116,6 +119,177 @@ func TestChannelHasSensitiveChanges(t *testing.T) {
 		}
 	})
 
+	t.Run("task plugin asset ownership other_info sensitivity", func(t *testing.T) {
+		ptr := func(value string) *string { return &value }
+		tests := []struct {
+			name             string
+			originType       int
+			updatedType      int
+			originSetting    *string
+			updatedSetting   *string
+			originOtherInfo  string
+			updatedOtherInfo string
+			want             bool
+		}{
+			{
+				name:             "origin setting enforces ownership",
+				originType:       61,
+				updatedType:      61,
+				originSetting:    ptr(`{"enforce_asset_ownership":true}`),
+				updatedSetting:   ptr(`{"enforce_asset_ownership":true}`),
+				originOtherInfo:  `{"status_reason":"old"}`,
+				updatedOtherInfo: `{"status_reason":"new"}`,
+				want:             true,
+			},
+			{
+				name:             "updated setting enforces ownership",
+				originType:       61,
+				updatedType:      61,
+				originSetting:    ptr(`{"enforce_asset_ownership":false}`),
+				updatedSetting:   ptr(`{"enforce_asset_ownership":true}`),
+				originOtherInfo:  `{"status_reason":"old"}`,
+				updatedOtherInfo: `{"status_reason":"new"}`,
+				want:             true,
+			},
+			{
+				name:             "origin other_info contains backend scope",
+				originType:       61,
+				updatedType:      61,
+				originSetting:    ptr(`{"enforce_asset_ownership":false}`),
+				updatedSetting:   ptr(`{"enforce_asset_ownership":false}`),
+				originOtherInfo:  `{"backend_id":"backend-a"}`,
+				updatedOtherInfo: `{"status_reason":"new"}`,
+				want:             true,
+			},
+			{
+				name:             "updated other_info contains project scope",
+				originType:       61,
+				updatedType:      61,
+				originSetting:    ptr(`{"enforce_asset_ownership":false}`),
+				updatedSetting:   ptr(`{"enforce_asset_ownership":false}`),
+				originOtherInfo:  `{"status_reason":"old"}`,
+				updatedOtherInfo: `{"project_name":"project-a"}`,
+				want:             true,
+			},
+			{
+				name:             "empty scope keys still classify as asset configuration",
+				originType:       61,
+				updatedType:      61,
+				originSetting:    ptr(`{"enforce_asset_ownership":false}`),
+				updatedSetting:   ptr(`{"enforce_asset_ownership":false}`),
+				originOtherInfo:  `{"backend_id":"","project_name":""}`,
+				updatedOtherInfo: `{"status_reason":"new"}`,
+				want:             true,
+			},
+			{
+				name:             "explicit false without scope remains ordinary",
+				originType:       61,
+				updatedType:      61,
+				originSetting:    ptr(`{"enforce_asset_ownership":false}`),
+				updatedSetting:   ptr(`{"enforce_asset_ownership":false}`),
+				originOtherInfo:  `{"status_reason":"old"}`,
+				updatedOtherInfo: `{"status_reason":"new"}`,
+				want:             false,
+			},
+			{
+				name:             "unrelated historical task plugin remains ordinary",
+				originType:       61,
+				updatedType:      61,
+				originOtherInfo:  `{"status_reason":"old"}`,
+				updatedOtherInfo: `{"status_reason":"new"}`,
+				want:             false,
+			},
+			{
+				name:             "other channel types do not gain new restrictions",
+				originType:       1,
+				updatedType:      1,
+				originSetting:    ptr(`{"enforce_asset_ownership":true}`),
+				updatedSetting:   ptr(`{"enforce_asset_ownership":true}`),
+				originOtherInfo:  `{"backend_id":"old"}`,
+				updatedOtherInfo: `{"backend_id":"new"}`,
+				want:             false,
+			},
+			{
+				name:             "unchanged scoped other_info remains ordinary",
+				originType:       61,
+				updatedType:      61,
+				originSetting:    ptr(`{"enforce_asset_ownership":true}`),
+				updatedSetting:   ptr(`{"enforce_asset_ownership":true}`),
+				originOtherInfo:  `{"backend_id":"backend-a"}`,
+				updatedOtherInfo: `{"backend_id":"backend-a"}`,
+				want:             false,
+			},
+			{
+				name:             "malformed origin setting fails closed",
+				originType:       61,
+				updatedType:      61,
+				originSetting:    ptr(`{"enforce_asset_ownership":`),
+				updatedSetting:   ptr(`{"enforce_asset_ownership":false}`),
+				originOtherInfo:  `{"status_reason":"old"}`,
+				updatedOtherInfo: `{"status_reason":"new"}`,
+				want:             true,
+			},
+			{
+				name:             "malformed updated setting fails closed",
+				originType:       61,
+				updatedType:      61,
+				originSetting:    ptr(`{"enforce_asset_ownership":false}`),
+				updatedSetting:   ptr(`{"enforce_asset_ownership":`),
+				originOtherInfo:  `{"status_reason":"old"}`,
+				updatedOtherInfo: `{"status_reason":"new"}`,
+				want:             true,
+			},
+			{
+				name:             "malformed origin other_info fails closed",
+				originType:       61,
+				updatedType:      61,
+				originSetting:    ptr(`{"enforce_asset_ownership":false}`),
+				updatedSetting:   ptr(`{"enforce_asset_ownership":false}`),
+				originOtherInfo:  `{"backend_id":`,
+				updatedOtherInfo: `{"status_reason":"new"}`,
+				want:             true,
+			},
+			{
+				name:             "malformed updated other_info fails closed",
+				originType:       61,
+				updatedType:      61,
+				originSetting:    ptr(`{"enforce_asset_ownership":false}`),
+				updatedSetting:   ptr(`{"enforce_asset_ownership":false}`),
+				originOtherInfo:  `{"status_reason":"old"}`,
+				updatedOtherInfo: `{"project_name":`,
+				want:             true,
+			},
+			{
+				name:             "malformed JSON on another channel type keeps legacy permission",
+				originType:       1,
+				updatedType:      1,
+				originSetting:    ptr(`{`),
+				updatedSetting:   ptr(`{`),
+				originOtherInfo:  `{"status_reason":"old"}`,
+				updatedOtherInfo: `{"status_reason":"new"}`,
+				want:             false,
+			},
+		}
+
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				origin := &model.Channel{
+					Type:      tt.originType,
+					Setting:   tt.originSetting,
+					OtherInfo: tt.originOtherInfo,
+				}
+				updated := PatchChannel{Channel: model.Channel{
+					Type:      tt.updatedType,
+					Setting:   tt.updatedSetting,
+					OtherInfo: tt.updatedOtherInfo,
+				}}
+				assert.Equal(t, tt.want, channelHasSensitiveChanges(&updated, origin, map[string]any{
+					"other_info": tt.updatedOtherInfo,
+				}))
+			})
+		}
+	})
+
 	t.Run("key change", func(t *testing.T) {
 		updated := PatchChannel{Channel: *origin}
 		updated.Key = "new-key"
@@ -172,6 +346,91 @@ func TestChannelHasSensitiveChanges(t *testing.T) {
 			"response_time": updated.ResponseTime,
 		}))
 	})
+}
+
+func TestUpdateChannelAssetOwnershipChecksSensitiveWrite(t *testing.T) {
+	setupTaskPluginBindChannelTest(t)
+	const pluginKey = "asset-ownership-authz"
+	source := `
+export const meta = {apiVersion: 1, key: "asset-ownership-authz", name: "Asset ownership authz", version: "1.0.0", author: {name: "Test"}, models: ["doc"], fetchMode: "per_task"};
+export function buildSubmitRequest() { return {}; }
+export function parseSubmitResponse() { return {}; }
+export function buildQueryRequest() { return {}; }
+export function parseTaskResult() { return {}; }
+`
+	_, err := jsplugin.DefaultRegistry.Register(source, jsplugin.Options{})
+	require.NoError(t, err)
+	t.Cleanup(func() { jsplugin.DefaultRegistry.Unregister(pluginKey) })
+	require.NoError(t, authz.SetUserPermissions(2, authz.PermissionsMap{
+		authz.ResourceTaskPlugin: {authz.ActionBind: true},
+	}))
+	assert.True(t, authz.Can(2, common.RoleAdminUser, authz.ChannelWrite))
+	assert.False(t, authz.Can(2, common.RoleAdminUser, authz.ChannelSensitiveWrite))
+
+	for _, tt := range []struct {
+		name             string
+		setting          string
+		originOtherInfo  string
+		updatedOtherInfo string
+		wantAllowed      bool
+	}{
+		{
+			name:             "ChannelWrite-only admin cannot change scoped other_info",
+			setting:          `{"task_plugin_key":"asset-ownership-authz","enforce_asset_ownership":true}`,
+			originOtherInfo:  `{"backend_id":"backend-a","project_name":"project-a"}`,
+			updatedOtherInfo: `{"backend_id":"backend-b","project_name":"project-a"}`,
+			wantAllowed:      false,
+		},
+		{
+			name:             "ChannelWrite-only admin keeps ordinary historical edit",
+			setting:          `{"task_plugin_key":"asset-ownership-authz"}`,
+			originOtherInfo:  `{"status_reason":"old"}`,
+			updatedOtherInfo: `{"status_reason":"new"}`,
+			wantAllowed:      true,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			baseURL := "https://example.com"
+			channel := model.Channel{
+				Type:      61,
+				Status:    common.ChannelStatusEnabled,
+				Name:      "existing-plugin",
+				Models:    "doc",
+				Group:     "default",
+				Key:       "sk",
+				BaseURL:   &baseURL,
+				Setting:   &tt.setting,
+				OtherInfo: tt.originOtherInfo,
+			}
+			require.NoError(t, channel.Insert())
+			payload := fmt.Sprintf(
+				`{"id":%d,"type":61,"name":"existing-plugin","key":"sk","models":"doc","group":"default","base_url":"https://example.com","setting":%q,"other_info":%q}`,
+				channel.Id,
+				tt.setting,
+				tt.updatedOtherInfo,
+			)
+			gin.SetMode(gin.TestMode)
+			recorder := httptest.NewRecorder()
+			ctx, _ := gin.CreateTestContext(recorder)
+			ctx.Set("id", 2)
+			ctx.Set("role", common.RoleAdminUser)
+			ctx.Request = httptest.NewRequest(http.MethodPut, "/api/channel", strings.NewReader(payload))
+			ctx.Request.Header.Set("Content-Type", "application/json")
+
+			UpdateChannel(ctx)
+
+			var persisted model.Channel
+			require.NoError(t, model.DB.First(&persisted, channel.Id).Error)
+			if tt.wantAllowed {
+				assert.Contains(t, recorder.Body.String(), `"success":true`, recorder.Body.String())
+				assert.Equal(t, tt.updatedOtherInfo, persisted.OtherInfo)
+			} else {
+				assert.Contains(t, recorder.Body.String(), "Unauthorized, insufficient privileges", recorder.Body.String())
+				assert.Contains(t, recorder.Body.String(), `"success":false`, recorder.Body.String())
+				assert.Equal(t, tt.originOtherInfo, persisted.OtherInfo)
+			}
+		})
+	}
 }
 
 func TestClearChannelReadOnlyFields(t *testing.T) {

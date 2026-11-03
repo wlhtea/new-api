@@ -7375,6 +7375,7 @@
     "The VolcAssets API version is fixed for this integration.": "Phiên bản API VolcAssets được cố định cho tích hợp này.",
     "Allow asset updates": "Cho phép cập nhật tài nguyên",
     "Allow asset deletion": "Cho phép xóa tài nguyên",
+    "Enforce asset ownership": "Bắt buộc xác minh quyền sở hữu tài nguyên",
     "Volc AK/SK": "Khóa AK/SK Volc",
     "Use this virtual API key to obtain the complete Volcengine AK/SK. The secret is available only in this dialog.": "Sử dụng khóa API ảo này để lấy khóa AK/SK Volcengine đầy đủ. Khóa bí mật chỉ hiển thị trong hộp thoại này.",
     "Loading Volc AK/SK...": "Đang tải khóa AK/SK Volc...",

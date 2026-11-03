@@ -1,6 +1,48 @@
 package controller
 
-import "github.com/QuantumNous/new-api/model"
+import (
+	"encoding/json"
+	"strings"
+
+	"github.com/QuantumNous/new-api/model"
+)
+
+// taskPluginHasAssetOwnershipScope reports whether a type 61 channel's old or
+// new state can contain asset ownership configuration. Malformed non-empty JSON
+// fails closed because the classifier cannot prove that the state is unrelated.
+func taskPluginHasAssetOwnershipScope(channelType int, setting *string, otherInfo string) bool {
+	if channelType != 61 {
+		return false
+	}
+	if setting != nil && strings.TrimSpace(*setting) != "" {
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(*setting), &fields); err != nil || fields == nil {
+			return true
+		}
+		if raw, ok := fields["enforce_asset_ownership"]; ok {
+			switch strings.TrimSpace(string(raw)) {
+			case "true":
+				return true
+			case "false":
+			default:
+				return true
+			}
+		}
+	}
+	if strings.TrimSpace(otherInfo) != "" {
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(otherInfo), &fields); err != nil || fields == nil {
+			return true
+		}
+		if _, ok := fields["backend_id"]; ok {
+			return true
+		}
+		if _, ok := fields["project_name"]; ok {
+			return true
+		}
+	}
+	return false
+}
 
 func channelHasSensitiveChanges(channel *PatchChannel, origin *model.Channel, requestData map[string]any) bool {
 	if _, ok := requestData["type"]; ok && channel.Type != origin.Type {
@@ -31,7 +73,9 @@ func channelHasSensitiveChanges(channel *PatchChannel, origin *model.Channel, re
 		return true
 	}
 	if _, ok := requestData["other_info"]; ok && channel.OtherInfo != origin.OtherInfo &&
-		(origin.Type == 64 || channel.Type == 64) {
+		(origin.Type == 64 || channel.Type == 64 ||
+			taskPluginHasAssetOwnershipScope(origin.Type, origin.Setting, origin.OtherInfo) ||
+			taskPluginHasAssetOwnershipScope(channel.Type, channel.Setting, channel.OtherInfo)) {
 		return true
 	}
 	if _, ok := requestData["key_mode"]; ok && channel.KeyMode != nil {

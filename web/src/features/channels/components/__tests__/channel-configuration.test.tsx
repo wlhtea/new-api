@@ -3097,6 +3097,64 @@ test('Doubao Ark official permission switches restore, click, and submit explici
   })
 })
 
+test('Doubao Ark official asset ownership controls restore, edit, and submit without echoing secrets', async () => {
+  pluginOptions = [...plugins, doubaoArkOfficialPlugin]
+  editingChannel = {
+    ...editingChannel,
+    type: 61,
+    key: 'saved-secret',
+    base_url: 'https://ark.cn-beijing.volces.com',
+    models: 'doubao-seedance-1-0-pro',
+    setting: JSON.stringify({
+      task_plugin_key: 'doubao_ark_official',
+      enforce_asset_ownership: true,
+    }),
+    other_info: JSON.stringify({
+      backend_id: 'saved-backend',
+      project_name: 'saved-project',
+      future_option: 'keep-me',
+    }),
+  }
+  const put = vi
+    .spyOn(api, 'put')
+    .mockResolvedValue({ data: { success: true } })
+  const user = userEvent.setup()
+  render(<ConfigurationHarness currentRow={editingChannel} />)
+
+  const ownership = await screen.findByRole('switch', {
+    name: 'Enforce asset ownership',
+  })
+  const backend = screen.getByRole('textbox', { name: 'Backend ID' })
+  const project = screen.getByRole('textbox', { name: 'Project Name' })
+  expect(ownership).toBeChecked()
+  expect(backend).toHaveValue('saved-backend')
+  expect(project).toHaveValue('saved-project')
+  expect(screen.getByLabelText('API Key *')).toHaveValue('')
+
+  await user.click(ownership)
+  await user.clear(backend)
+  await user.type(backend, 'next-backend')
+  await user.clear(project)
+  await user.type(project, 'next-project')
+  await user.click(screen.getByRole('button', { name: 'Update Channel' }))
+  await waitFor(() => expect(put).toHaveBeenCalled())
+  const payload = put.mock.calls[0]?.[1] as {
+    setting: string
+    other_info: string
+    key?: string
+  }
+  expect(JSON.parse(payload.setting)).toMatchObject({
+    enforce_asset_ownership: false,
+  })
+  expect(JSON.parse(payload.other_info)).toEqual({
+    backend_id: 'next-backend',
+    project_name: 'next-project',
+    future_option: 'keep-me',
+  })
+  expect(payload.key).toBeUndefined()
+  expect(JSON.stringify(payload)).not.toContain('saved-secret')
+})
+
 test.each([
   { type: 61, taskPluginKey: 'doubao' },
   { type: 60, taskPluginKey: 'doubao_ark_official' },

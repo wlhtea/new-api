@@ -7375,6 +7375,7 @@
     "The VolcAssets API version is fixed for this integration.": "The VolcAssets API version is fixed for this integration.",
     "Allow asset updates": "Allow asset updates",
     "Allow asset deletion": "Allow asset deletion",
+    "Enforce asset ownership": "Enforce asset ownership",
     "Volc AK/SK": "Volc AK/SK",
     "Use this virtual API key to obtain the complete Volcengine AK/SK. The secret is available only in this dialog.": "Use this virtual API key to obtain the complete Volcengine AK/SK. The secret is available only in this dialog.",
     "Loading Volc AK/SK...": "Loading Volc AK/SK...",

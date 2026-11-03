@@ -7375,6 +7375,7 @@
     "The VolcAssets API version is fixed for this integration.": "この統合では、VolcAssets API のバージョンは固定されています。",
     "Allow asset updates": "アセットの更新を許可",
     "Allow asset deletion": "アセットの削除を許可",
+    "Enforce asset ownership": "アセットの所有権を強制",
     "Volc AK/SK": "Volc の AK/SK",
     "Use this virtual API key to obtain the complete Volcengine AK/SK. The secret is available only in this dialog.": "この仮想 API キーを使用して、完全な Volcengine AK/SK を取得します。シークレットはこのダイアログでのみ確認できます。",
     "Loading Volc AK/SK...": "Volc の AK/SK を読み込み中...",

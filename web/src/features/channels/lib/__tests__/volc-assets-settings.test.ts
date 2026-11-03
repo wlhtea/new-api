@@ -199,6 +199,7 @@ describe('VolcAssets settings persistence', () => {
       'The VolcAssets API version is fixed for this integration.',
       'Allow asset updates',
       'Allow asset deletion',
+      'Enforce asset ownership',
       'Volc AK/SK',
       'Use this virtual API key to obtain the complete Volcengine AK/SK. The secret is available only in this dialog.',
       'Loading Volc AK/SK...',

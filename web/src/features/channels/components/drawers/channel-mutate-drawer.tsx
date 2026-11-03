@@ -315,6 +315,7 @@ const SENSITIVE_FORM_FIELDS = [
   'responses_websocket_enabled',
   'allow_official_task_list',
   'allow_official_task_delete',
+  'enforce_asset_ownership',
   'system_prompt',
   'system_prompt_override',
   'allow_service_tier',
@@ -4344,6 +4345,61 @@ export function ChannelMutateDrawer({
                       </FormItem>
                     )}
                   />
+                  <FormField
+                    control={form.control}
+                    name='enforce_asset_ownership'
+                    render={({ field }) => (
+                      <FormItem className='flex items-center justify-between gap-4 px-4 py-3'>
+                        <FormLabel>{t('Enforce asset ownership')}</FormLabel>
+                        <FormControl>
+                          <Switch
+                            disabled={sensitiveLocked}
+                            checked={field.value === true}
+                            onCheckedChange={field.onChange}
+                            onBlur={field.onBlur}
+                            name={field.name}
+                            ref={field.ref}
+                          />
+                        </FormControl>
+                      </FormItem>
+                    )}
+                  />
+                  <div className='grid gap-4 px-4 pb-3 sm:grid-cols-2'>
+                    <FormField
+                      control={form.control}
+                      name='project_name'
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>{t('Project Name')}</FormLabel>
+                          <FormControl>
+                            <Input
+                              {...field}
+                              value={field.value || ''}
+                              disabled={sensitiveLocked}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={form.control}
+                      name='backend_id'
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>{t('Backend ID')}</FormLabel>
+                          <FormControl>
+                            <Input
+                              {...field}
+                              value={field.value || ''}
+                              disabled={sensitiveLocked}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  </div>
                 </>
               )}
 

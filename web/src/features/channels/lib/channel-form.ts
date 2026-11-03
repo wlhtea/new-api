@@ -279,6 +279,7 @@ export const channelFormSchema = z
     responses_websocket_enabled: z.boolean().optional(),
     allow_official_task_list: z.boolean().optional(),
     allow_official_task_delete: z.boolean().optional(),
+    enforce_asset_ownership: z.boolean().optional(),
     system_prompt: z.string().optional(),
     system_prompt_override: z.boolean().optional(),
     // Type-specific settings (stored in settings JSON)
@@ -482,6 +483,7 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   responses_websocket_enabled: false,
   allow_official_task_list: false,
   allow_official_task_delete: false,
+  enforce_asset_ownership: false,
   system_prompt: '',
   system_prompt_override: false,
   // Type-specific settings
@@ -537,6 +539,7 @@ export function transformChannelToFormDefaults(
     responses_websocket_enabled: false,
     allow_official_task_list: false,
     allow_official_task_delete: false,
+    enforce_asset_ownership: false,
     system_prompt: '',
     system_prompt_override: false,
   }
@@ -562,6 +565,7 @@ export function transformChannelToFormDefaults(
           parsed.responses_websocket_enabled === true,
         allow_official_task_list: parsed.allow_official_task_list === true,
         allow_official_task_delete: parsed.allow_official_task_delete === true,
+        enforce_asset_ownership: parsed.enforce_asset_ownership === true,
         system_prompt: parsed.system_prompt || '',
         system_prompt_override: parsed.system_prompt_override || false,
       }
@@ -600,7 +604,12 @@ export function transformChannelToFormDefaults(
     backend_id: '',
   }
 
-  if (channel.type === CHANNEL_TYPE_VOLC_ASSETS && channel.other_info) {
+  if (
+    (channel.type === CHANNEL_TYPE_VOLC_ASSETS ||
+      (channel.type === CHANNEL_TYPE_TASK_PLUGIN &&
+        extraSettings.task_plugin_key === 'doubao_ark_official')) &&
+    channel.other_info
+  ) {
     try {
       const parsed = JSON.parse(channel.other_info)
       volcAssetsConfig = {
@@ -738,6 +747,11 @@ export function buildSettingJSON(formData: ChannelFormValues): string {
       formData.type === CHANNEL_TYPE_TASK_PLUGIN &&
       formData.task_plugin_key === 'doubao_ark_official'
         ? formData.allow_official_task_delete === true
+        : undefined,
+    enforce_asset_ownership:
+      formData.type === CHANNEL_TYPE_TASK_PLUGIN &&
+      formData.task_plugin_key === 'doubao_ark_official'
+        ? formData.enforce_asset_ownership === true
         : undefined,
     system_prompt: formData.system_prompt || '',
     system_prompt_override: formData.system_prompt_override || false,
@@ -923,7 +937,7 @@ function buildSettingsJSON(formData: ChannelFormValues): string {
   return JSON.stringify(settingsObj)
 }
 
-function buildVolcAssetsOtherInfoJSON(formData: ChannelFormValues): string {
+function buildAssetOtherInfoJSON(formData: ChannelFormValues): string {
   let otherInfo: Record<string, unknown> = {}
   if (formData.other_info && formData.other_info !== '{}') {
     try {
@@ -934,8 +948,10 @@ function buildVolcAssetsOtherInfoJSON(formData: ChannelFormValues): string {
     }
   }
 
-  otherInfo.protocol = formData.protocol || 'dramart'
-  otherInfo.region = formData.region || 'cn-beijing'
+  if (formData.type === CHANNEL_TYPE_VOLC_ASSETS) {
+    otherInfo.protocol = formData.protocol || 'dramart'
+    otherInfo.region = formData.region || 'cn-beijing'
+  }
   otherInfo.project_name = formData.project_name?.trim() || ''
   otherInfo.backend_id = formData.backend_id?.trim() || ''
   return JSON.stringify(otherInfo)
@@ -982,8 +998,12 @@ export function transformFormDataToCreatePayload(formData: ChannelFormValues): {
     other: formData.other || '',
   }
 
-  if (formData.type === CHANNEL_TYPE_VOLC_ASSETS) {
-    channel.other_info = buildVolcAssetsOtherInfoJSON(formData)
+  if (
+    formData.type === CHANNEL_TYPE_VOLC_ASSETS ||
+    (formData.type === CHANNEL_TYPE_TASK_PLUGIN &&
+      formData.task_plugin_key === 'doubao_ark_official')
+  ) {
+    channel.other_info = buildAssetOtherInfoJSON(formData)
   }
 
   // Clean up empty strings to null for optional fields
@@ -1033,8 +1053,12 @@ export function transformFormDataToUpdatePayload(
     other: formData.other || '',
   }
 
-  if (formData.type === CHANNEL_TYPE_VOLC_ASSETS) {
-    payload.other_info = buildVolcAssetsOtherInfoJSON(formData)
+  if (
+    formData.type === CHANNEL_TYPE_VOLC_ASSETS ||
+    (formData.type === CHANNEL_TYPE_TASK_PLUGIN &&
+      formData.task_plugin_key === 'doubao_ark_official')
+  ) {
+    payload.other_info = buildAssetOtherInfoJSON(formData)
   }
 
   // Only include key if it was changed (not empty)

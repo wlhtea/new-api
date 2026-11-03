@@ -7375,6 +7375,7 @@
     "The VolcAssets API version is fixed for this integration.": "La version de l’API VolcAssets est fixe pour cette intégration.",
     "Allow asset updates": "Autoriser les mises à jour des ressources",
     "Allow asset deletion": "Autoriser la suppression des ressources",
+    "Enforce asset ownership": "Imposer la propriété des ressources",
     "Volc AK/SK": "Clés AK/SK Volc",
     "Use this virtual API key to obtain the complete Volcengine AK/SK. The secret is available only in this dialog.": "Utilisez cette clé API virtuelle pour obtenir les clés AK/SK Volcengine complètes. La clé secrète n’est disponible que dans cette boîte de dialogue.",
     "Loading Volc AK/SK...": "Chargement des clés AK/SK Volc...",
