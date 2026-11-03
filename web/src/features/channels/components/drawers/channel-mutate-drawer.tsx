@@ -240,6 +240,7 @@ import {
   ChannelConfigurationStatusIndicator,
 } from './channel-configuration'
 import { ChannelProviderPicker } from './channel-provider-picker'
+import { ChannelVolcAssetsSection } from './channel-volc-assets-section'
 import {
   ChannelApiAccessSection,
   ChannelAuthSection,
@@ -289,6 +290,7 @@ const SENSITIVE_FORM_FIELDS = [
   'param_override',
   'header_override',
   'settings',
+  'other_info',
   'setting',
   'advanced_custom',
   'is_enterprise_account',
@@ -297,6 +299,12 @@ const SENSITIVE_FORM_FIELDS = [
   'aws_key_type',
   'aws_api_type',
   'azure_responses_version',
+  'protocol',
+  'region',
+  'project_name',
+  'backend_id',
+  'allow_asset_update',
+  'allow_asset_delete',
   'force_format',
   'thinking_to_content',
   'proxy',
@@ -4737,6 +4745,7 @@ export function ChannelMutateDrawer({
                 />
               )}
             </ChannelAuthSection>
+            <ChannelVolcAssetsSection disabled={sensitiveLocked} />
           </fieldset>
         </div>
       </ChannelApiAccessSection>

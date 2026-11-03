@@ -116,6 +116,26 @@ export async function fetchTokenKey(
   return res.data
 }
 
+export interface VolcCredential {
+  access_key: string
+  secret_key: string
+}
+
+// Fetch or idempotently create the Volcengine credential for this token.
+export async function fetchVolcCredential(
+  id: number
+): Promise<ApiResponse<VolcCredential>> {
+  const res = await api.post(`/api/token/${id}/volc-key`)
+  return res.data
+}
+
+export async function regenerateVolcCredential(
+  id: number
+): Promise<ApiResponse<VolcCredential>> {
+  const res = await api.post(`/api/token/${id}/volc-key/regenerate`)
+  return res.data
+}
+
 // Batch fetch real (unmasked) keys for multiple tokens
 export async function fetchTokenKeysBatch(ids: number[]): Promise<{
   success: boolean

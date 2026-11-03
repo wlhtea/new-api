@@ -25,6 +25,7 @@ import {
   CHANNEL_TYPE_TASK_PLUGIN,
   CHANNEL_TYPE_VLLM,
   CHANNEL_TYPE_SGLANG,
+  CHANNEL_TYPE_VOLC_ASSETS,
   CHANNEL_STATUS,
   ERROR_MESSAGES,
   FIELD_PASSTHROUGH_TYPES,
@@ -253,6 +254,10 @@ export const channelFormSchema = z
       .string()
       .optional()
       .refine(isOptionalJsonObject, ERROR_MESSAGES.INVALID_JSON),
+    other_info: z
+      .string()
+      .optional()
+      .refine(isOptionalJsonObject, ERROR_MESSAGES.INVALID_JSON),
     advanced_custom: z.string().optional(),
     other: z.string().optional(),
     // Multi-key options (not sent to backend directly)
@@ -283,6 +288,12 @@ export const channelFormSchema = z
     aws_key_type: z.enum(['ak_sk', 'api_key']).optional(), // AWS specific
     aws_api_type: z.enum(['invoke_model', 'mantle']).optional(),
     azure_responses_version: z.string().optional(), // Azure specific
+    protocol: z.string().optional(),
+    region: z.string().optional(),
+    project_name: z.string().optional(),
+    backend_id: z.string().optional(),
+    allow_asset_update: z.boolean().optional(),
+    allow_asset_delete: z.boolean().optional(),
     // Field passthrough controls (stored in settings JSON)
     allow_service_tier: z.boolean().optional(), // OpenAI/Anthropic
     disable_store: z.boolean().optional(), // OpenAI only
@@ -454,6 +465,7 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   param_override: '',
   header_override: '',
   settings: '{}',
+  other_info: '{}',
   other: '',
   multi_key_mode: 'single',
   multi_key_type: 'random',
@@ -479,6 +491,12 @@ export const CHANNEL_FORM_DEFAULT_VALUES: ChannelFormValues = {
   aws_key_type: 'ak_sk',
   aws_api_type: 'invoke_model',
   azure_responses_version: '',
+  protocol: 'dramart',
+  region: 'cn-beijing',
+  project_name: '',
+  backend_id: '',
+  allow_asset_update: false,
+  allow_asset_delete: false,
   // Field passthrough controls
   allow_service_tier: false,
   disable_store: false,
@@ -573,6 +591,29 @@ export function transformChannelToFormDefaults(
   let upstreamModelUpdateAutoSyncEnabled = false
   let upstreamModelUpdateIgnoredModels = ''
   let advancedCustom = ''
+  let allowAssetUpdate = false
+  let allowAssetDelete = false
+  let volcAssetsConfig = {
+    protocol: 'dramart',
+    region: 'cn-beijing',
+    project_name: '',
+    backend_id: '',
+  }
+
+  if (channel.type === CHANNEL_TYPE_VOLC_ASSETS && channel.other_info) {
+    try {
+      const parsed = JSON.parse(channel.other_info)
+      volcAssetsConfig = {
+        protocol: parsed.protocol || 'dramart',
+        region: parsed.region || 'cn-beijing',
+        project_name: parsed.project_name || '',
+        backend_id: parsed.backend_id || '',
+      }
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.error('Failed to parse VolcAssets other_info:', error)
+    }
+  }
 
   if (channel.settings) {
     try {
@@ -604,6 +645,8 @@ export function transformChannelToFormDefaults(
       if (parsed.advanced_custom) {
         advancedCustom = stringifyAdvancedCustomConfig(parsed.advanced_custom)
       }
+      allowAssetUpdate = parsed.allow_asset_update === true
+      allowAssetDelete = parsed.allow_asset_delete === true
     } catch (error) {
       // eslint-disable-next-line no-console
       console.error('Failed to parse channel settings:', error)
@@ -631,6 +674,7 @@ export function transformChannelToFormDefaults(
     param_override: channel.param_override || '',
     header_override: channel.header_override || '',
     settings: channel.settings || '{}',
+    other_info: channel.other_info || '{}',
     other: channel.other || '',
     multi_key_mode: 'single',
     multi_key_type: channel.channel_info.multi_key_mode || 'random',
@@ -643,6 +687,9 @@ export function transformChannelToFormDefaults(
     vertex_key_type: vertexKeyType,
     vertex_project_id: vertexProjectId,
     azure_responses_version: azureResponsesVersion,
+    ...volcAssetsConfig,
+    allow_asset_update: allowAssetUpdate,
+    allow_asset_delete: allowAssetDelete,
     aws_key_type: awsKeyType,
     aws_api_type: awsApiType,
     allow_service_tier: allowServiceTier,
@@ -865,7 +912,33 @@ function buildSettingsJSON(formData: ChannelFormValues): string {
     delete settingsObj.advanced_custom
   }
 
+  if (formData.type === CHANNEL_TYPE_VOLC_ASSETS) {
+    settingsObj.allow_asset_update = formData.allow_asset_update === true
+    settingsObj.allow_asset_delete = formData.allow_asset_delete === true
+  } else {
+    delete settingsObj.allow_asset_update
+    delete settingsObj.allow_asset_delete
+  }
+
   return JSON.stringify(settingsObj)
+}
+
+function buildVolcAssetsOtherInfoJSON(formData: ChannelFormValues): string {
+  let otherInfo: Record<string, unknown> = {}
+  if (formData.other_info && formData.other_info !== '{}') {
+    try {
+      otherInfo = JSON.parse(formData.other_info)
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.error('Failed to parse existing other_info:', error)
+    }
+  }
+
+  otherInfo.protocol = formData.protocol || 'dramart'
+  otherInfo.region = formData.region || 'cn-beijing'
+  otherInfo.project_name = formData.project_name?.trim() || ''
+  otherInfo.backend_id = formData.backend_id?.trim() || ''
+  return JSON.stringify(otherInfo)
 }
 
 function normalizeBaseUrl(value: string | undefined): string {
@@ -907,6 +980,10 @@ export function transformFormDataToCreatePayload(formData: ChannelFormValues): {
     header_override: formData.header_override || null,
     settings: buildSettingsJSON(formData),
     other: formData.other || '',
+  }
+
+  if (formData.type === CHANNEL_TYPE_VOLC_ASSETS) {
+    channel.other_info = buildVolcAssetsOtherInfoJSON(formData)
   }
 
   // Clean up empty strings to null for optional fields
@@ -954,6 +1031,10 @@ export function transformFormDataToUpdatePayload(
     header_override: formData.header_override || null,
     settings: buildSettingsJSON(formData),
     other: formData.other || '',
+  }
+
+  if (formData.type === CHANNEL_TYPE_VOLC_ASSETS) {
+    payload.other_info = buildVolcAssetsOtherInfoJSON(formData)
   }
 
   // Only include key if it was changed (not empty)

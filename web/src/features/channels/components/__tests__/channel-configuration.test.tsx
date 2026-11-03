@@ -3222,3 +3222,108 @@ test('official task permission switches respect sensitiveLocked', async () => {
   expect(list).toBeChecked()
   expect(deletion).not.toBeChecked()
 })
+
+test('type 64 creation shows Dramart defaults and keeps VolcAssets fields scoped to the selected provider', async () => {
+  const user = userEvent.setup()
+  render(<ConfigurationHarness />)
+  await user.click(await screen.findByRole('option', { name: /^VolcAssets / }))
+
+  const protocol = screen.getByTestId('volc-protocol')
+  expect(protocol).toHaveTextContent('Dramart')
+  expect(screen.getByTestId('volc-region')).toHaveValue('cn-beijing')
+  expect(screen.getByTestId('volc-version')).toHaveTextContent('2026-01-12')
+
+  await user.click(protocol)
+  await user.click(await screen.findByRole('option', { name: 'Ark' }))
+  expect(protocol).toHaveTextContent('Ark')
+
+  await user.click(screen.getByRole('button', { name: 'Change provider' }))
+  await user.click(
+    await screen.findByRole('option', { name: 'OpenAI Built-in #1' })
+  )
+  expect(screen.queryByTestId('volc-protocol')).not.toBeInTheDocument()
+  expect(screen.queryByTestId('volc-region')).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('switch', { name: 'Allow asset updates' })
+  ).not.toBeInTheDocument()
+})
+
+test('editing type 64 preserves an unknown protocol and serializes protocol switches and asset permissions', async () => {
+  const put = vi.spyOn(api, 'put').mockResolvedValue({
+    data: { success: true, message: 'ok' },
+  })
+  editingChannel = {
+    ...editingChannel,
+    type: CHANNEL_TYPE_VOLC_ASSETS,
+    base_url: null,
+    other_info: JSON.stringify({
+      protocol: 'legacy-protocol',
+      region: 'cn-custom',
+      project_name: 'saved-project',
+      backend_id: 'saved-backend',
+      future_option: 'keep-me',
+    }),
+    settings: JSON.stringify({
+      allow_asset_update: true,
+      allow_asset_delete: false,
+      future_setting: 'keep-me-too',
+    }),
+  }
+  const user = userEvent.setup()
+  render(<ConfigurationHarness currentRow={editingChannel} />)
+  await screen.findByDisplayValue('Existing channel')
+
+  let protocol = screen.getByTestId('volc-protocol')
+  expect(protocol).toHaveTextContent('legacy-protocol')
+  expect(screen.getByTestId('volc-region')).toHaveValue('cn-custom')
+  expect(screen.getByTestId('volc-project-name')).toHaveValue('saved-project')
+  expect(screen.getByTestId('volc-backend-id')).toHaveValue('saved-backend')
+  expect(
+    screen.getByRole('switch', { name: 'Allow asset updates' })
+  ).toBeChecked()
+  expect(
+    screen.getByRole('switch', { name: 'Allow asset deletion' })
+  ).not.toBeChecked()
+
+  await user.click(screen.getByRole('button', { name: 'Update Channel' }))
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(1))
+  const preserved = put.mock.calls[0]?.[1] as {
+    other_info: string
+    settings: string
+  }
+  expect(JSON.parse(preserved.other_info)).toEqual({
+    protocol: 'legacy-protocol',
+    region: 'cn-custom',
+    project_name: 'saved-project',
+    backend_id: 'saved-backend',
+    future_option: 'keep-me',
+  })
+
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  )
+  await user.click(screen.getByRole('button', { name: 'Open channel' }))
+  await screen.findByDisplayValue('Existing channel')
+  protocol = screen.getByTestId('volc-protocol')
+  await user.click(protocol)
+  await user.click(await screen.findByRole('option', { name: 'Ark' }))
+  await user.click(screen.getByRole('switch', { name: 'Allow asset updates' }))
+  await user.click(screen.getByRole('switch', { name: 'Allow asset deletion' }))
+  await user.click(screen.getByRole('button', { name: 'Update Channel' }))
+  await waitFor(() => expect(put).toHaveBeenCalledTimes(2))
+  const switched = put.mock.calls[1]?.[1] as {
+    other_info: string
+    settings: string
+  }
+  expect(JSON.parse(switched.other_info)).toMatchObject({
+    protocol: 'ark',
+    region: 'cn-custom',
+    project_name: 'saved-project',
+    backend_id: 'saved-backend',
+  })
+  expect(JSON.parse(switched.settings)).toMatchObject({
+    allow_asset_update: false,
+    allow_asset_delete: true,
+    future_setting: 'keep-me-too',
+  })
+})
