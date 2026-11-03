@@ -1,0 +1,127 @@
+package middleware
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"net/http"
+	"time"
+
+	"github.com/QuantumNous/new-api/common"
+	"github.com/QuantumNous/new-api/i18n"
+	"github.com/QuantumNous/new-api/model"
+	"github.com/QuantumNous/new-api/service/volcasset"
+	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
+)
+
+const (
+	VolcAssetProtocolContextKey     = "volc_asset_protocol"
+	VolcAssetActionContextKey       = "volc_asset_action"
+	VolcAssetRoutingModel           = "seedance-assets"
+	volcAssetOriginalBodyContextKey = "volc_asset_original_body"
+	volcAssetRegion                 = "cn-beijing"
+)
+
+// PrepareVolcAssetRequest exposes only routing metadata. The signed body stays
+// byte-for-byte intact; Distribute reads the pseudo model from request context.
+func PrepareVolcAssetRequest() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		action, err := volcasset.ParseAction(volcasset.ProtocolDramart, c.Query("Action"))
+		if err != nil {
+			abortWithOpenAiMessage(c, http.StatusBadRequest, "unknown Volcengine asset action")
+			return
+		}
+		c.Set(VolcAssetProtocolContextKey, volcasset.ProtocolDramart)
+		c.Set(VolcAssetActionContextKey, action)
+		c.Set(contextKeyTaskPluginEndpointModel, ModelRequest{Model: VolcAssetRoutingModel})
+		c.Next()
+	}
+}
+
+// GetVolcAssetOriginalBody returns a copy of the body authenticated by HMAC.
+func GetVolcAssetOriginalBody(c *gin.Context) ([]byte, bool) {
+	value, exists := c.Get(volcAssetOriginalBodyContextKey)
+	if !exists {
+		return nil, false
+	}
+	body, ok := value.([]byte)
+	if !ok {
+		return nil, false
+	}
+	return bytes.Clone(body), true
+}
+
+// VolcAssetTokenAuth authenticates official Volcengine asset requests.
+func VolcAssetTokenAuth() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if _, err := volcasset.ParseAction(volcasset.ProtocolDramart, c.Query("Action")); err != nil {
+			c.AbortWithStatus(http.StatusNotFound)
+			return
+		}
+		auth, err := volcasset.ParseAuthorization(c.GetHeader("Authorization"))
+		if err != nil {
+			abortWithOpenAiMessage(c, http.StatusUnauthorized, common.TranslateMessage(c, i18n.MsgTokenInvalid))
+			return
+		}
+		token, err := model.GetTokenByVolcAccessKey(auth.AccessKey)
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				abortWithOpenAiMessage(c, http.StatusUnauthorized, common.TranslateMessage(c, i18n.MsgTokenInvalid))
+			} else {
+				common.SysLog(common.LogText("VolcAssetTokenAuth access key lookup failed: %s", err.Error()))
+				abortWithOpenAiMessage(c, http.StatusInternalServerError, common.TranslateMessage(c, i18n.MsgDatabaseError))
+			}
+			return
+		}
+		if token.VolcSecretKey == nil || *token.VolcSecretKey == "" {
+			abortWithOpenAiMessage(c, http.StatusUnauthorized, common.TranslateMessage(c, i18n.MsgTokenInvalid))
+			return
+		}
+		storage, err := common.GetBodyStorage(c)
+		if err != nil {
+			abortWithOpenAiMessage(c, invalidRequestStatus(err), i18n.T(c, i18n.MsgDistributorInvalidRequest, map[string]any{"Error": err.Error()}))
+			return
+		}
+		body, err := storage.Bytes()
+		if err != nil {
+			abortWithOpenAiMessage(c, http.StatusBadRequest, i18n.T(c, i18n.MsgDistributorInvalidRequest, map[string]any{"Error": err.Error()}))
+			return
+		}
+		profile, err := volcasset.ResolveProfile(volcasset.ProtocolDramart)
+		if err != nil {
+			abortWithOpenAiMessage(c, http.StatusInternalServerError, "Volcengine asset profile is unavailable")
+			return
+		}
+		if err = volcasset.VerifyRequest(c.Request, body, auth, *token.VolcSecretKey, volcasset.VerifyConfig{
+			AccessKey: auth.AccessKey,
+			Region:    volcAssetRegion,
+			Service:   profile.Service,
+			Version:   profile.Version,
+			Now:       time.Now(),
+		}); err != nil {
+			abortWithOpenAiMessage(c, http.StatusUnauthorized, common.TranslateMessage(c, i18n.MsgTokenInvalid))
+			return
+		}
+		validatedToken, err := model.ValidateUserToken(token.Key)
+		if err != nil {
+			if errors.Is(err, model.ErrDatabase) {
+				common.SysLog(common.LogText("VolcAssetTokenAuth ValidateUserToken database error: %s", err.Error()))
+				abortWithOpenAiMessage(c, http.StatusInternalServerError, common.TranslateMessage(c, i18n.MsgDatabaseError))
+			} else {
+				abortWithOpenAiMessage(c, http.StatusUnauthorized, common.TranslateMessage(c, i18n.MsgTokenInvalid))
+			}
+			return
+		}
+		c.Set(volcAssetOriginalBodyContextKey, bytes.Clone(body))
+		if _, err = storage.Seek(0, io.SeekStart); err != nil {
+			abortWithOpenAiMessage(c, http.StatusInternalServerError, "failed to replay signed request body")
+			return
+		}
+		c.Request.Body = io.NopCloser(storage)
+		if !authorizeTokenRequest(c, validatedToken) {
+			return
+		}
+		c.Next()
+	}
+}

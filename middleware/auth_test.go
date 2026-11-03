@@ -114,6 +114,53 @@ func TestTokenAuthReadOnlyTranslatesErrors(t *testing.T) {
 	}
 }
 
+func TestTokenAuthBearerSharedPolicyRegression(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		mutate         func(*testing.T, *model.Token)
+		wantStatus     int
+		wantDownstream int
+	}{
+		{name: "enabled token", wantStatus: http.StatusNoContent, wantDownstream: 1},
+		{name: "disabled token", mutate: func(t *testing.T, token *model.Token) {
+			require.NoError(t, model.DB.Model(token).Update("status", common.TokenStatusDisabled).Error)
+		}, wantStatus: http.StatusUnauthorized},
+		{name: "disabled user", mutate: func(t *testing.T, token *model.Token) {
+			require.NoError(t, model.DB.Model(&model.User{}).Where("id = ?", token.UserId).Update("status", common.UserStatusDisabled).Error)
+		}, wantStatus: http.StatusForbidden},
+		{name: "IP denied", mutate: func(t *testing.T, token *model.Token) {
+			allowIPs := "10.0.0.0/8"
+			require.NoError(t, model.DB.Model(token).Update("allow_ips", &allowIPs).Error)
+		}, wantStatus: http.StatusForbidden},
+		{name: "group denied", mutate: func(t *testing.T, token *model.Token) {
+			require.NoError(t, model.DB.Model(token).Update("group", "not-user-usable").Error)
+		}, wantStatus: http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			token := setupVolcAssetAuthTest(t)
+			if tc.mutate != nil {
+				tc.mutate(t, token)
+			}
+			downstreamCalls := 0
+			engine := gin.New()
+			engine.POST("/relay", TokenAuth(), func(c *gin.Context) {
+				downstreamCalls++
+				assert.Equal(t, token.UserId, c.GetInt("id"))
+				assert.Equal(t, token.Id, c.GetInt("token_id"))
+				c.Status(http.StatusNoContent)
+			})
+			request := httptest.NewRequest(http.MethodPost, "/relay", nil)
+			request.Header.Set("Authorization", "Bearer sk-"+token.Key)
+			response := httptest.NewRecorder()
+
+			engine.ServeHTTP(response, request)
+
+			assert.Equal(t, tc.wantStatus, response.Code, response.Body.String())
+			assert.Equal(t, tc.wantDownstream, downstreamCalls)
+		})
+	}
+}
+
 func TestUserAuthAllowsOpaqueDottedPAT(t *testing.T) {
 	setupDashboardAuthMiddlewareTest(t)
 	user := createMiddlewarePATUser(t, "dotted-pat-user", "opaque.key.with-dots")

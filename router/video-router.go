@@ -7,6 +7,18 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// SetVolcAssetRouter registers the official SDK root endpoint with a real relay handler.
+func SetVolcAssetRouter(router *gin.Engine, relayHandler gin.HandlerFunc) {
+	router.POST("/",
+		middleware.RouteTag("relay"),
+		middleware.VolcAssetTokenAuth(),
+		middleware.PrepareVolcAssetRequest(),
+		middleware.ModelRequestRateLimit(),
+		middleware.Distribute(),
+		relayHandler,
+	)
+}
+
 func SetVideoRouter(router *gin.Engine) {
 	videoSharedRouter := router.Group("/v1")
 	videoSharedRouter.Use(middleware.RouteTag("relay"))
