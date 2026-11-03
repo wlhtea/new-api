@@ -1,11 +1,23 @@
 package volcasset
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 const (
-	ProtocolArk       = "ark"
-	ProtocolDramart   = "dramart"
-	ActionCreateAsset = "CreateAsset"
+	ProtocolArk            = "ark"
+	ProtocolDramart        = "dramart"
+	ActionCreateAssetGroup = "CreateAssetGroup"
+	ActionListAssetGroups  = "ListAssetGroups"
+	ActionGetAssetGroup    = "GetAssetGroup"
+	ActionUpdateAssetGroup = "UpdateAssetGroup"
+	ActionDeleteAssetGroup = "DeleteAssetGroup"
+	ActionCreateAsset      = "CreateAsset"
+	ActionGetAsset         = "GetAsset"
+	ActionListAssets       = "ListAssets"
+	ActionUpdateAsset      = "UpdateAsset"
+	ActionDeleteAsset      = "DeleteAsset"
 )
 
 // Profile contains the fixed signing and endpoint metadata for one protocol.
@@ -15,6 +27,26 @@ type Profile struct {
 	Version        string
 	ActionPrefix   string
 	DefaultBaseURL string
+}
+
+var logicalActions = map[string]struct{}{
+	ActionCreateAssetGroup: {},
+	ActionListAssetGroups:  {},
+	ActionGetAssetGroup:    {},
+	ActionUpdateAssetGroup: {},
+	ActionDeleteAssetGroup: {},
+	ActionCreateAsset:      {},
+	ActionGetAsset:         {},
+	ActionListAssets:       {},
+	ActionUpdateAsset:      {},
+	ActionDeleteAsset:      {},
+}
+
+// Only these Dramart actions have been observed against the real upstream.
+// Keep every other action fail closed until its wire contract is confirmed.
+var dramartObservedActions = map[string]struct{}{
+	ActionListAssetGroups: {},
+	ActionListAssets:      {},
 }
 
 var profiles = map[string]Profile{
@@ -54,8 +86,13 @@ func UpstreamAction(protocol, logicalAction string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if logicalAction != ActionCreateAsset {
+	if _, ok := logicalActions[logicalAction]; !ok {
 		return "", fmt.Errorf("unknown volc asset action %q", logicalAction)
+	}
+	if profile.Protocol == ProtocolDramart {
+		if _, observed := dramartObservedActions[logicalAction]; !observed {
+			return "", fmt.Errorf("volc asset action %q is not confirmed for protocol %q", logicalAction, profile.Protocol)
+		}
 	}
 	return profile.ActionPrefix + logicalAction, nil
 }
@@ -67,8 +104,16 @@ func ParseAction(protocol, action string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if action == ActionCreateAsset || action == profile.ActionPrefix+ActionCreateAsset {
-		return ActionCreateAsset, nil
+	if _, ok := logicalActions[action]; ok {
+		return action, nil
+	}
+	if profile.ActionPrefix != "" {
+		logicalAction := strings.TrimPrefix(action, profile.ActionPrefix)
+		if logicalAction != action {
+			if _, ok := logicalActions[logicalAction]; ok {
+				return logicalAction, nil
+			}
+		}
 	}
 	return "", fmt.Errorf("unknown volc asset action %q for protocol %q", action, profile.Protocol)
 }

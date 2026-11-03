@@ -20,6 +20,8 @@ func SetVolcAssetRouter(router *gin.Engine, relayHandler gin.HandlerFunc) {
 }
 
 func SetVideoRouter(router *gin.Engine) {
+	SetVolcAssetRouter(router, controller.RelayVolcAsset)
+
 	videoSharedRouter := router.Group("/v1")
 	videoSharedRouter.Use(middleware.RouteTag("relay"))
 	videoSharedRouter.Use(middleware.TokenAuth())

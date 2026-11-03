@@ -68,22 +68,37 @@ func TestVolcAssetProfileRejectsUnknownProtocol(t *testing.T) {
 }
 
 func TestVolcAssetUpstreamAction(t *testing.T) {
-	tests := []struct {
-		name     string
-		protocol string
-		action   string
-		want     string
-	}{
-		{name: "default ark", protocol: "", action: "CreateAsset", want: "CreateAsset"},
-		{name: "explicit ark", protocol: "ark", action: "CreateAsset", want: "CreateAsset"},
-		{name: "dramart", protocol: "dramart", action: "CreateAsset", want: "ArkCreateAsset"},
+	logicalActions := []string{
+		"CreateAssetGroup", "ListAssetGroups", "GetAssetGroup", "UpdateAssetGroup", "DeleteAssetGroup",
+		"CreateAsset", "GetAsset", "ListAssets", "UpdateAsset", "DeleteAsset",
 	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got, err := UpstreamAction(tt.protocol, tt.action)
+	for _, protocol := range []string{"", ProtocolArk} {
+		for _, logicalAction := range logicalActions {
+			t.Run(protocol+"/"+logicalAction, func(t *testing.T) {
+				got, err := UpstreamAction(protocol, logicalAction)
+				require.NoError(t, err)
+				assert.Equal(t, logicalAction, got)
+			})
+		}
+	}
+	for _, logicalAction := range []string{"ListAssetGroups", "ListAssets"} {
+		t.Run("dramart/"+logicalAction, func(t *testing.T) {
+			got, err := UpstreamAction(ProtocolDramart, logicalAction)
 			require.NoError(t, err)
-			assert.Equal(t, tt.want, got)
+			assert.Equal(t, "Ark"+logicalAction, got)
+		})
+	}
+}
+
+func TestVolcAssetDramartUnobservedActionsFailClosed(t *testing.T) {
+	for _, logicalAction := range []string{
+		"CreateAssetGroup", "GetAssetGroup", "UpdateAssetGroup", "DeleteAssetGroup",
+		"CreateAsset", "GetAsset", "UpdateAsset", "DeleteAsset",
+	} {
+		t.Run(logicalAction, func(t *testing.T) {
+			got, err := UpstreamAction(ProtocolDramart, logicalAction)
+			assert.Error(t, err)
+			assert.Empty(t, got)
 		})
 	}
 }
@@ -96,7 +111,7 @@ func TestVolcAssetUpstreamActionRejectsUnknownProtocol(t *testing.T) {
 
 func TestVolcAssetUpstreamActionRejectsUnknownAction(t *testing.T) {
 	for _, protocol := range []string{"", ProtocolDramart} {
-		for _, logicalAction := range []string{"", "DeleteAsset", "ArkCreateAsset", "createasset", " CreateAsset"} {
+		for _, logicalAction := range []string{"", "UploadAsset", "ArkCreateAsset", "createasset", " CreateAsset"} {
 			t.Run(protocol+"/"+logicalAction, func(t *testing.T) {
 				action, err := UpstreamAction(protocol, logicalAction)
 				assert.Error(t, err)
@@ -107,23 +122,24 @@ func TestVolcAssetUpstreamActionRejectsUnknownAction(t *testing.T) {
 }
 
 func TestVolcAssetParseAction(t *testing.T) {
-	tests := []struct {
-		name     string
-		protocol string
-		action   string
-	}{
-		{name: "default ark logical", protocol: "", action: ActionCreateAsset},
-		{name: "explicit ark upstream", protocol: ProtocolArk, action: ActionCreateAsset},
-		{name: "dramart logical", protocol: ProtocolDramart, action: ActionCreateAsset},
-		{name: "dramart upstream", protocol: ProtocolDramart, action: "ArkCreateAsset"},
+	logicalActions := []string{
+		"CreateAssetGroup", "ListAssetGroups", "GetAssetGroup", "UpdateAssetGroup", "DeleteAssetGroup",
+		"CreateAsset", "GetAsset", "ListAssets", "UpdateAsset", "DeleteAsset",
 	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			action, err := ParseAction(tt.protocol, tt.action)
-			require.NoError(t, err)
-			assert.Equal(t, ActionCreateAsset, action)
-		})
+	for _, protocol := range []string{"", ProtocolArk, ProtocolDramart} {
+		for _, logicalAction := range logicalActions {
+			inputs := []string{logicalAction}
+			if protocol == ProtocolDramart {
+				inputs = append(inputs, "Ark"+logicalAction)
+			}
+			for _, input := range inputs {
+				t.Run(protocol+"/"+input, func(t *testing.T) {
+					action, err := ParseAction(protocol, input)
+					require.NoError(t, err)
+					assert.Equal(t, logicalAction, action)
+				})
+			}
+		}
 	}
 }
 
@@ -140,8 +156,8 @@ func TestVolcAssetParseActionRejectsUnknownAction(t *testing.T) {
 		action   string
 	}{
 		{name: "empty", protocol: ProtocolArk, action: ""},
-		{name: "unsupported logical action", protocol: ProtocolDramart, action: "DeleteAsset"},
-		{name: "unsupported upstream action", protocol: ProtocolDramart, action: "ArkDeleteAsset"},
+		{name: "unsupported logical action", protocol: ProtocolDramart, action: "UploadAsset"},
+		{name: "unsupported upstream action", protocol: ProtocolDramart, action: "ArkUploadAsset"},
 		{name: "unexpected prefix", protocol: ProtocolArk, action: "ArkCreateAsset"},
 		{name: "case mismatch", protocol: ProtocolDramart, action: "arkCreateAsset"},
 		{name: "whitespace mismatch", protocol: ProtocolDramart, action: "ArkCreateAsset "},

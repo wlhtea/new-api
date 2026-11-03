@@ -91,6 +91,9 @@ func testChannel(ctx context.Context, channel *model.Channel, testUserID int, te
 			localErr: fmt.Errorf("%s channel test is not supported", channelTypeName),
 		}
 	}
+	if channel.Type == constant.ChannelTypeVolcAssets {
+		return testResult{localErr: testVolcAssetsChannel(ctx, channel)}
+	}
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 
