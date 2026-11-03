@@ -61,9 +61,11 @@ export function VolcCredentialDialog({
   const [rotateOpen, setRotateOpen] = useState(false)
   const [isRotating, setIsRotating] = useState(false)
   const requestEpoch = useRef(0)
+  const rotatingRef = useRef(false)
 
   const clearCredential = useCallback(() => {
     requestEpoch.current += 1
+    rotatingRef.current = false
     setCredential(null)
     setError(null)
     setIsLoading(false)
@@ -72,7 +74,7 @@ export function VolcCredentialDialog({
   }, [])
 
   const loadCredential = useCallback(async () => {
-    if (!tokenId) return
+    if (!tokenId || rotatingRef.current) return
     const epoch = ++requestEpoch.current
     setCredential(null)
     setError(null)
@@ -111,14 +113,24 @@ export function VolcCredentialDialog({
   }, [clearCredential, loadCredential, open, tokenId])
 
   const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen && rotatingRef.current) return
     if (!nextOpen) clearCredential()
     onOpenChange(nextOpen)
   }
 
+  const handleRotateOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen && rotatingRef.current) return
+    setRotateOpen(nextOpen)
+  }
+
   const rotateCredential = async () => {
-    if (!tokenId) return
-    const epoch = requestEpoch.current
+    if (!tokenId || rotatingRef.current) return
+    const epoch = ++requestEpoch.current
+    rotatingRef.current = true
     setIsRotating(true)
+    setCredential(null)
+    setError(null)
+    setIsLoading(false)
     try {
       const response = await regenerateVolcCredential(tokenId)
       if (!response.success || !response.data) {
@@ -130,14 +142,19 @@ export function VolcCredentialDialog({
         toast.success(t('Volc AK/SK rotated'))
       }
     } catch (requestError) {
-      toast.error(
-        getServerErrorMessage(
-          requestError,
-          t('Failed to rotate Volc AK/SK. Please try again.')
+      if (requestEpoch.current === epoch) {
+        toast.error(
+          getServerErrorMessage(
+            requestError,
+            t('Failed to rotate Volc AK/SK. Please try again.')
+          )
         )
-      )
+      }
     } finally {
-      setIsRotating(false)
+      if (requestEpoch.current === epoch) {
+        rotatingRef.current = false
+        setIsRotating(false)
+      }
     }
   }
 
@@ -216,7 +233,7 @@ export function VolcCredentialDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={handleOpenChange}>
-        <DialogContent className='sm:max-w-lg'>
+        <DialogContent className='sm:max-w-lg' showCloseButton={!isRotating}>
           <DialogHeader>
             <DialogTitle>{t('Volc AK/SK')}</DialogTitle>
             <DialogDescription>
@@ -245,6 +262,7 @@ export function VolcCredentialDialog({
             <Button
               type='button'
               variant='outline'
+              disabled={isRotating}
               onClick={() => handleOpenChange(false)}
             >
               {t('Close')}
@@ -254,7 +272,7 @@ export function VolcCredentialDialog({
       </Dialog>
       <ConfirmDialog
         open={rotateOpen}
-        onOpenChange={setRotateOpen}
+        onOpenChange={handleRotateOpenChange}
         title={t('Rotate Volc AK/SK?')}
         desc={t(
           'The current AK/SK will stop working. Copy the new credentials immediately after rotation.'

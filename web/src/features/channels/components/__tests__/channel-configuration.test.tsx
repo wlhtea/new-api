@@ -3231,11 +3231,14 @@ test('type 64 creation shows Dramart defaults and keeps VolcAssets fields scoped
   const protocol = screen.getByTestId('volc-protocol')
   expect(protocol).toHaveTextContent('Dramart')
   expect(screen.getByTestId('volc-region')).toHaveValue('cn-beijing')
-  expect(screen.getByTestId('volc-version')).toHaveTextContent('2026-01-12')
+  const version = screen.getByRole('textbox', { name: 'Version' })
+  expect(version).toHaveValue('2026-01-12')
+  expect(version).toHaveAttribute('readonly')
 
   await user.click(protocol)
   await user.click(await screen.findByRole('option', { name: 'Ark' }))
   expect(protocol).toHaveTextContent('Ark')
+  expect(version).toHaveValue('2024-01-01')
 
   await user.click(screen.getByRole('button', { name: 'Change provider' }))
   await user.click(
@@ -3275,6 +3278,7 @@ test('editing type 64 preserves an unknown protocol and serializes protocol swit
 
   let protocol = screen.getByTestId('volc-protocol')
   expect(protocol).toHaveTextContent('legacy-protocol')
+  expect(screen.getByRole('textbox', { name: 'Version' })).toHaveValue('—')
   expect(screen.getByTestId('volc-region')).toHaveValue('cn-custom')
   expect(screen.getByTestId('volc-project-name')).toHaveValue('saved-project')
   expect(screen.getByTestId('volc-backend-id')).toHaveValue('saved-backend')

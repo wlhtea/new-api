@@ -19,11 +19,16 @@ For commercial licensing, please contact support@quantumnous.com
 import { describe, expect, test } from 'vitest'
 
 import en from '@/i18n/locales/en.json'
+import fr from '@/i18n/locales/fr.json'
+import ja from '@/i18n/locales/ja.json'
+import ru from '@/i18n/locales/ru.json'
+import vi from '@/i18n/locales/vi.json'
 import zh from '@/i18n/locales/zh.json'
 
 import { CHANNEL_TYPE_VOLC_ASSETS } from '../../constants'
 import { channelSchema } from '../../types'
 import {
+  CHANNEL_FORM_DEFAULT_VALUES,
   transformChannelToFormDefaults,
   transformFormDataToCreatePayload,
   transformFormDataToUpdatePayload,
@@ -85,6 +90,60 @@ describe('VolcAssets settings persistence', () => {
     }
   })
 
+  test.each([
+    { name: 'an empty object', otherInfo: '{}', expectedProtocol: 'ark' },
+    {
+      name: 'missing other_info',
+      otherInfo: undefined,
+      expectedProtocol: 'ark',
+    },
+    {
+      name: 'an empty protocol',
+      otherInfo: JSON.stringify({ protocol: '', region: 'cn-shanghai' }),
+      expectedProtocol: 'ark',
+    },
+    {
+      name: 'an explicit Dramart protocol',
+      otherInfo: JSON.stringify({ protocol: 'dramart' }),
+      expectedProtocol: 'dramart',
+    },
+  ])(
+    'editing type 64 with $name preserves the backend protocol when saving an unrelated field',
+    ({ otherInfo, expectedProtocol }) => {
+      const channel = channelSchema.parse({
+        id: 64,
+        name: 'Legacy assets',
+        key: '',
+        type: CHANNEL_TYPE_VOLC_ASSETS,
+        status: 1,
+        created_time: 0,
+        test_time: 0,
+        response_time: 0,
+        balance_updated_time: 0,
+        other_info: otherInfo,
+      })
+      const values = transformChannelToFormDefaults(channel)
+
+      expect(values.protocol).toBe(expectedProtocol)
+      values.remark = 'unrelated edit'
+      const payload = transformFormDataToUpdatePayload(values, channel.id)
+      expect(JSON.parse(payload.other_info as string).protocol).toBe(
+        expectedProtocol
+      )
+    }
+  )
+
+  test('creating type 64 still defaults to Dramart', () => {
+    const values = {
+      ...CHANNEL_FORM_DEFAULT_VALUES,
+      type: CHANNEL_TYPE_VOLC_ASSETS,
+    }
+
+    expect(values.protocol).toBe('dramart')
+    const payload = transformFormDataToCreatePayload(values).channel
+    expect(JSON.parse(payload.other_info as string).protocol).toBe('dramart')
+  })
+
   test('does not serialize VolcAssets-only keys after switching to another channel type', () => {
     const channel = channelSchema.parse({
       id: 64,
@@ -133,7 +192,7 @@ describe('VolcAssets settings persistence', () => {
     }
   })
 
-  test('provides explicit English and Chinese resource entries for the new workflows', () => {
+  test('provides explicit translations for every new workflow resource', () => {
     const requiredKeys = [
       'VolcAssets protocol settings',
       'Configure Ark or Dramart for this channel. These options apply only to VolcAssets.',
@@ -153,21 +212,18 @@ describe('VolcAssets settings persistence', () => {
       'Rotate Volc AK/SK?',
       'The current AK/SK will stop working. Copy the new credentials immediately after rotation.',
     ]
-    for (const locale of [en, zh]) {
+    for (const locale of [en, zh, fr, ja, ru, vi]) {
       const resources = locale.translation as Record<string, string>
       for (const key of requiredKeys) {
         expect(resources[key], key).toBeTypeOf('string')
         expect(resources[key], key).not.toBe('')
       }
     }
-    const chinese = zh.translation as Record<string, string>
-    for (const key of [
-      'VolcAssets protocol settings',
-      'Allow asset updates',
-      'Allow asset deletion',
-      'Rotate Volc AK/SK?',
-    ]) {
-      expect(chinese[key]).not.toBe(key)
+    for (const [language, locale] of Object.entries({ zh, fr, ja, ru, vi })) {
+      const resources = locale.translation as Record<string, string>
+      for (const key of requiredKeys) {
+        expect(resources[key], `${language}: ${key}`).not.toBe(key)
+      }
     }
   })
 })

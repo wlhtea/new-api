@@ -594,7 +594,7 @@ export function transformChannelToFormDefaults(
   let allowAssetUpdate = false
   let allowAssetDelete = false
   let volcAssetsConfig = {
-    protocol: 'dramart',
+    protocol: 'ark',
     region: 'cn-beijing',
     project_name: '',
     backend_id: '',
@@ -604,7 +604,7 @@ export function transformChannelToFormDefaults(
     try {
       const parsed = JSON.parse(channel.other_info)
       volcAssetsConfig = {
-        protocol: parsed.protocol || 'dramart',
+        protocol: parsed.protocol || 'ark',
         region: parsed.region || 'cn-beijing',
         project_name: parsed.project_name || '',
         backend_id: parsed.backend_id || '',

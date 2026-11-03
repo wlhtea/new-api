@@ -38,6 +38,84 @@ func TestChannelHasSensitiveChanges(t *testing.T) {
 		}))
 	})
 
+	t.Run("VolcAssets other_info sensitivity", func(t *testing.T) {
+		tests := []struct {
+			name             string
+			originType       int
+			updatedType      int
+			originOtherInfo  string
+			updatedOtherInfo string
+			requestData      map[string]any
+			want             bool
+		}{
+			{
+				name:             "changed on an existing VolcAssets channel",
+				originType:       64,
+				updatedType:      64,
+				originOtherInfo:  `{"protocol":"ark"}`,
+				updatedOtherInfo: `{"protocol":"dramart"}`,
+				requestData:      map[string]any{"other_info": `{"protocol":"dramart"}`},
+				want:             true,
+			},
+			{
+				name:             "changed when the updated channel is VolcAssets",
+				originType:       1,
+				updatedType:      64,
+				originOtherInfo:  `{}`,
+				updatedOtherInfo: `{"protocol":"dramart"}`,
+				requestData:      map[string]any{"other_info": `{"protocol":"dramart"}`},
+				want:             true,
+			},
+			{
+				name:             "changed when the origin channel is VolcAssets",
+				originType:       64,
+				updatedType:      1,
+				originOtherInfo:  `{"protocol":"ark"}`,
+				updatedOtherInfo: `{}`,
+				requestData:      map[string]any{"other_info": `{}`},
+				want:             true,
+			},
+			{
+				name:             "unchanged on a VolcAssets channel",
+				originType:       64,
+				updatedType:      64,
+				originOtherInfo:  `{"protocol":"ark"}`,
+				updatedOtherInfo: `{"protocol":"ark"}`,
+				requestData:      map[string]any{"other_info": `{"protocol":"ark"}`},
+				want:             false,
+			},
+			{
+				name:             "changed on another channel type remains non-sensitive",
+				originType:       1,
+				updatedType:      1,
+				originOtherInfo:  `{}`,
+				updatedOtherInfo: `{"status_reason":"manual"}`,
+				requestData:      map[string]any{"other_info": `{"status_reason":"manual"}`},
+				want:             false,
+			},
+			{
+				name:             "omitted other_info does not use a zero value",
+				originType:       64,
+				updatedType:      64,
+				originOtherInfo:  `{"protocol":"ark"}`,
+				updatedOtherInfo: `{"protocol":"dramart"}`,
+				requestData:      map[string]any{},
+				want:             false,
+			},
+		}
+
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				origin := &model.Channel{Type: tt.originType, OtherInfo: tt.originOtherInfo}
+				updated := PatchChannel{Channel: model.Channel{
+					Type:      tt.updatedType,
+					OtherInfo: tt.updatedOtherInfo,
+				}}
+				assert.Equal(t, tt.want, channelHasSensitiveChanges(&updated, origin, tt.requestData))
+			})
+		}
+	})
+
 	t.Run("key change", func(t *testing.T) {
 		updated := PatchChannel{Channel: *origin}
 		updated.Key = "new-key"

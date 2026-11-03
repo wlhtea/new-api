@@ -41,11 +41,17 @@ import { CHANNEL_TYPE_VOLC_ASSETS } from '../../constants'
 import type { ChannelFormValues } from '../../lib'
 
 export const VOLC_ASSETS_API_VERSION = '2026-01-12'
+const VOLC_ASSETS_API_VERSIONS: Record<string, string> = {
+  ark: '2024-01-01',
+  dramart: VOLC_ASSETS_API_VERSION,
+}
 
 export function ChannelVolcAssetsSection({ disabled = false }) {
   const { t } = useTranslation()
   const form = useFormContext<ChannelFormValues>()
   const type = useWatch({ control: form.control, name: 'type' })
+  const protocol = useWatch({ control: form.control, name: 'protocol' })
+  const apiVersion = VOLC_ASSETS_API_VERSIONS[protocol || ''] || '—'
 
   if (type !== CHANNEL_TYPE_VOLC_ASSETS) return null
 
@@ -174,14 +180,14 @@ export function ChannelVolcAssetsSection({ disabled = false }) {
       </div>
 
       <FormItem>
-        <FormLabel>{t('Version')}</FormLabel>
-        <div
-          className='border-input bg-muted/40 text-muted-foreground flex h-9 items-center rounded-md border px-3 text-sm'
+        <FormLabel htmlFor='volc-assets-version'>{t('Version')}</FormLabel>
+        <Input
+          id='volc-assets-version'
           data-testid='volc-version'
-          aria-readonly='true'
-        >
-          {VOLC_ASSETS_API_VERSION}
-        </div>
+          readOnly
+          value={apiVersion}
+          className='bg-muted/40 text-muted-foreground font-mono'
+        />
         <FormDescription>
           {t('The VolcAssets API version is fixed for this integration.')}
         </FormDescription>

@@ -25,7 +25,9 @@ import {
   RouterProvider,
 } from '@tanstack/react-router'
 import {
+  act,
   cleanup,
+  fireEvent,
   render,
   screen,
   waitFor,
@@ -39,13 +41,30 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 
 import { api } from '@/lib/api'
 
+import type { VolcCredential } from '../../api'
 import { apiKeySchema } from '../../types'
 import { ApiKeysDialogs } from '../api-keys-dialogs'
 import { ApiKeysProvider } from '../api-keys-provider'
 import { ApiKeysTable } from '../api-keys-table'
+import { VolcCredentialDialog } from '../dialogs/volc-credential-dialog'
 
 const ACCESS_KEY = 'AKLT-test-access-key'
 const SECRET_KEY = 'test-secret-key-that-must-not-leak'
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason?: unknown) => void
+  const promise = new Promise<T>((finish, fail) => {
+    resolve = finish
+    reject = fail
+  })
+  return { promise, resolve, reject }
+}
+
+function credentialResponse(credential: VolcCredential) {
+  return { data: { success: true, data: credential } }
+}
+
 const token = apiKeySchema.parse({
   id: 7,
   name: 'production',
@@ -258,4 +277,219 @@ test('an interface failure shows an error without secrets and Retry reloads the 
   expect(screen.getByDisplayValue(SECRET_KEY)).toBeVisible()
   expect(post).toHaveBeenCalledTimes(2)
   expect(post).toHaveBeenLastCalledWith('/api/token/7/volc-key')
+})
+
+test('a deferred rotation blocks close, Escape, duplicate rotation, and stale reloads before reopening with the final credential', async () => {
+  const originalCredential = {
+    access_key: ACCESS_KEY,
+    secret_key: SECRET_KEY,
+  }
+  const rotatedCredential = {
+    access_key: 'AKLT-deferred-rotation',
+    secret_key: 'deferred-rotation-secret',
+  }
+  let currentCredential = originalCredential
+  const rotation = deferred<ReturnType<typeof credentialResponse>>()
+  const regeneratePath = '/api/token/7/volc-key/regenerate'
+  const post = vi.spyOn(api, 'post').mockImplementation(async (url) => {
+    if (url === regeneratePath) return rotation.promise
+    return credentialResponse(currentCredential)
+  })
+  const user = userEvent.setup()
+  await renderCredentialDialog()
+  const dialog = await openCredentialDialog(user)
+  expect(await screen.findByDisplayValue(SECRET_KEY)).toBeVisible()
+
+  await user.click(screen.getByRole('button', { name: 'Rotate AK/SK' }))
+  const confirmation = await screen.findByRole('alertdialog', {
+    name: 'Rotate Volc AK/SK?',
+  })
+  const confirmButton = within(confirmation).getByRole('button', {
+    name: 'Rotate',
+  })
+  await user.click(confirmButton)
+  await waitFor(() =>
+    expect(
+      post.mock.calls.filter(([url]) => url === regeneratePath)
+    ).toHaveLength(1)
+  )
+
+  await user.click(confirmButton)
+  expect(
+    post.mock.calls.filter(([url]) => url === regeneratePath)
+  ).toHaveLength(1)
+  await user.keyboard('{Escape}')
+  expect(
+    screen.getByRole('alertdialog', { name: 'Rotate Volc AK/SK?' })
+  ).toBeInTheDocument()
+  fireEvent.keyDown(dialog, { key: 'Escape', code: 'Escape' })
+  expect(dialog).toBeInTheDocument()
+  await user.click(
+    within(dialog).getAllByRole('button', {
+      name: 'Close',
+      hidden: true,
+    })[0]
+  )
+  expect(dialog).toBeInTheDocument()
+  expect(
+    post.mock.calls.filter(([url]) => url === '/api/token/7/volc-key')
+  ).toHaveLength(1)
+
+  currentCredential = rotatedCredential
+  await act(async () => {
+    rotation.resolve(credentialResponse(rotatedCredential))
+    await rotation.promise
+  })
+  expect(
+    await screen.findByDisplayValue(rotatedCredential.secret_key)
+  ).toBeVisible()
+  expect(screen.queryByDisplayValue(SECRET_KEY)).not.toBeInTheDocument()
+  expect(
+    screen.queryByRole('alertdialog', { name: 'Rotate Volc AK/SK?' })
+  ).not.toBeInTheDocument()
+
+  await user.click(within(dialog).getAllByRole('button', { name: 'Close' })[0])
+  await waitFor(() =>
+    expect(
+      screen.queryByRole('dialog', { name: 'Volc AK/SK' })
+    ).not.toBeInTheDocument()
+  )
+  await openCredentialDialog(user)
+  expect(
+    await screen.findByDisplayValue(rotatedCredential.secret_key)
+  ).toBeVisible()
+  expect(screen.queryByDisplayValue(SECRET_KEY)).not.toBeInTheDocument()
+})
+
+test('consecutive rotations remove stale secrets, permit retry after failure, and show only the latest response', async () => {
+  const firstRotation = {
+    access_key: 'AKLT-first-rotation',
+    secret_key: 'first-rotation-secret',
+  }
+  const retryRotation = {
+    access_key: 'AKLT-retry-rotation',
+    secret_key: 'retry-rotation-secret',
+  }
+  const regeneratePath = '/api/token/7/volc-key/regenerate'
+  let rotationCount = 0
+  const post = vi.spyOn(api, 'post').mockImplementation(async (url) => {
+    if (url === regeneratePath) {
+      rotationCount += 1
+      if (rotationCount === 2) throw new Error('rotation failed')
+      return credentialResponse(
+        rotationCount === 1 ? firstRotation : retryRotation
+      )
+    }
+    return credentialResponse({
+      access_key: ACCESS_KEY,
+      secret_key: SECRET_KEY,
+    })
+  })
+  const user = userEvent.setup()
+  await renderCredentialDialog()
+  await openCredentialDialog(user)
+  expect(await screen.findByDisplayValue(SECRET_KEY)).toBeVisible()
+
+  await user.click(screen.getByRole('button', { name: 'Rotate AK/SK' }))
+  let confirmation = await screen.findByRole('alertdialog', {
+    name: 'Rotate Volc AK/SK?',
+  })
+  await user.click(within(confirmation).getByRole('button', { name: 'Rotate' }))
+  expect(
+    await screen.findByDisplayValue(firstRotation.secret_key)
+  ).toBeVisible()
+  expect(screen.queryByDisplayValue(SECRET_KEY)).not.toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Rotate AK/SK' }))
+  confirmation = await screen.findByRole('alertdialog', {
+    name: 'Rotate Volc AK/SK?',
+  })
+  await user.click(within(confirmation).getByRole('button', { name: 'Rotate' }))
+  expect(await screen.findByText('rotation failed')).toBeVisible()
+  expect(
+    screen.queryByDisplayValue(firstRotation.secret_key)
+  ).not.toBeInTheDocument()
+  expect(screen.queryByDisplayValue(SECRET_KEY)).not.toBeInTheDocument()
+
+  const retry = within(confirmation).getByRole('button', { name: 'Rotate' })
+  await waitFor(() => expect(retry).toBeEnabled())
+  await user.click(retry)
+  expect(
+    await screen.findByDisplayValue(retryRotation.secret_key)
+  ).toBeVisible()
+  expect(
+    screen.queryByDisplayValue(firstRotation.secret_key)
+  ).not.toBeInTheDocument()
+  expect(rotationCount).toBe(3)
+  expect(
+    post.mock.calls.filter(([url]) => url === regeneratePath)
+  ).toHaveLength(3)
+})
+
+test('a load started before rotation cannot overwrite the rotation response when it resolves late', async () => {
+  const staleCredential = {
+    access_key: 'AKLT-stale-load',
+    secret_key: 'stale-load-secret',
+  }
+  const rotatedCredential = {
+    access_key: 'AKLT-current-rotation',
+    secret_key: 'current-rotation-secret',
+  }
+  const staleLoad = deferred<ReturnType<typeof credentialResponse>>()
+  const rotation = deferred<ReturnType<typeof credentialResponse>>()
+  vi.spyOn(api, 'post').mockImplementation(async (url) => {
+    if (url === '/api/token/7/volc-key') {
+      return credentialResponse({
+        access_key: ACCESS_KEY,
+        secret_key: SECRET_KEY,
+      })
+    }
+    if (url === '/api/token/8/volc-key') return staleLoad.promise
+    if (url === '/api/token/8/volc-key/regenerate') return rotation.promise
+    throw new Error(`Unexpected POST ${url}`)
+  })
+  const user = userEvent.setup()
+  const onOpenChange = vi.fn()
+  const dialog = (tokenId: number) => (
+    <I18nextProvider i18n={i18n}>
+      <VolcCredentialDialog
+        open
+        onOpenChange={onOpenChange}
+        tokenId={tokenId}
+      />
+      <Toaster />
+    </I18nextProvider>
+  )
+  const view = render(dialog(7))
+  expect(await screen.findByDisplayValue(SECRET_KEY)).toBeVisible()
+
+  await user.click(screen.getByRole('button', { name: 'Rotate AK/SK' }))
+  const confirmation = await screen.findByRole('alertdialog', {
+    name: 'Rotate Volc AK/SK?',
+  })
+  view.rerender(dialog(8))
+  await waitFor(() =>
+    expect(api.post).toHaveBeenCalledWith('/api/token/8/volc-key')
+  )
+  await user.click(within(confirmation).getByRole('button', { name: 'Rotate' }))
+  await waitFor(() =>
+    expect(api.post).toHaveBeenCalledWith('/api/token/8/volc-key/regenerate')
+  )
+
+  await act(async () => {
+    rotation.resolve(credentialResponse(rotatedCredential))
+    await rotation.promise
+  })
+  expect(
+    await screen.findByDisplayValue(rotatedCredential.secret_key)
+  ).toBeVisible()
+
+  await act(async () => {
+    staleLoad.resolve(credentialResponse(staleCredential))
+    await staleLoad.promise
+  })
+  expect(screen.getByDisplayValue(rotatedCredential.secret_key)).toBeVisible()
+  expect(
+    screen.queryByDisplayValue(staleCredential.secret_key)
+  ).not.toBeInTheDocument()
 })
