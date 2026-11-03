@@ -20,6 +20,7 @@ import {
   CHANNEL_TYPES,
   CHANNEL_TYPE_VLLM,
   CHANNEL_TYPE_SGLANG,
+  CHANNEL_TYPE_VOLC_ASSETS,
 } from '../constants'
 
 // ============================================================================
@@ -49,6 +50,16 @@ export interface ChannelTypeConfig {
  * Configuration for each channel type
  */
 export const CHANNEL_TYPE_CONFIGS: Record<number, ChannelTypeConfig> = {
+  [CHANNEL_TYPE_VOLC_ASSETS]: {
+    id: CHANNEL_TYPE_VOLC_ASSETS,
+    name: CHANNEL_TYPES[CHANNEL_TYPE_VOLC_ASSETS],
+    icon: 'VolcEngine',
+    hints: {
+      baseUrl:
+        'Leave empty to use https://open.volcengineapi.com (Ark) or https://dramart.volcengine-api.com (Dramart)',
+      key: 'Format: Access Key ID|Secret Access Key',
+    },
+  },
   [CHANNEL_TYPE_SGLANG]: {
     id: CHANNEL_TYPE_SGLANG,
     name: CHANNEL_TYPES[CHANNEL_TYPE_SGLANG],
