@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"unicode"
@@ -20,8 +21,9 @@ const maxAssetReferenceIDs = 64
 const assetReferenceSchemeToken = `(?:a|%61)(?:s|%73)(?:s|%73)(?:e|%65)(?:t|%74)(?:%3a|\s*:)`
 
 var (
-	assetReferenceSchemePattern = regexp.MustCompile(`(?i)(?:^|[^a-z0-9_])` + assetReferenceSchemeToken)
-	assetReferenceSchemePrefix  = regexp.MustCompile(`(?i)^` + assetReferenceSchemeToken)
+	assetReferenceSchemePattern          = regexp.MustCompile(`(?i)(?:^|[^a-z0-9_])` + assetReferenceSchemeToken)
+	assetReferenceSchemePrefix           = regexp.MustCompile(`(?i)^` + assetReferenceSchemeToken)
+	assetReferencePercentSequencePattern = regexp.MustCompile(`%.{0,2}`)
 )
 
 func assetReferenceAuthorizationError() *dto.TaskError {
@@ -38,14 +40,32 @@ func collectAssetReferenceIDsWithField(value any, ids *[]string, seen map[string
 	switch typed := value.(type) {
 	case string:
 		if !strings.HasPrefix(typed, "asset://") {
-			wholeStringCandidate := false
-			if prefix := assetReferenceSchemePrefix.FindStringIndex(typed); prefix != nil {
-				// Prose such as "asset: URI scheme" is not a URI. A compact
-				// scheme-led token is a malformed reference wherever it appears.
-				wholeStringCandidate = !strings.ContainsFunc(typed[prefix[1]:], unicode.IsSpace)
+			candidates := []string{typed}
+			decoded, decodeErr := url.PathUnescape(typed)
+			if decodeErr != nil {
+				// Check a fail-closed detection copy even when a bad escape prevents
+				// full decoding. The original candidate is checked separately below.
+				decoded = assetReferencePercentSequencePattern.ReplaceAllStringFunc(typed, func(encoded string) string {
+					unescaped, err := url.PathUnescape(encoded)
+					if err != nil {
+						return ""
+					}
+					return unescaped
+				})
 			}
-			if assetReferenceSchemePattern.MatchString(typed) && (mediaURLField || wholeStringCandidate) {
-				return errors.New("malformed asset reference")
+			if decoded != typed {
+				candidates = append(candidates, decoded)
+			}
+			for _, candidate := range candidates {
+				wholeStringCandidate := false
+				if prefix := assetReferenceSchemePrefix.FindStringIndex(candidate); prefix != nil {
+					// Prose such as "asset: URI scheme" is not a URI. A compact
+					// scheme-led token is a malformed reference wherever it appears.
+					wholeStringCandidate = !strings.ContainsFunc(candidate[prefix[1]:], unicode.IsSpace)
+				}
+				if assetReferenceSchemePattern.MatchString(candidate) && (mediaURLField || wholeStringCandidate) {
+					return errors.New("malformed asset reference")
+				}
 			}
 			return nil
 		}

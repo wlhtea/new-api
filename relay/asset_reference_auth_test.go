@@ -260,6 +260,59 @@ func TestAssetReferenceAuthorizationRejectsMalformedSchemeVariants(t *testing.T)
 	}
 }
 
+func TestAssetReferenceAuthorizationRejectsPercentEncodedSchemeMatrix(t *testing.T) {
+	references := make([]string, 0, 35)
+	for index, encoded := range []struct {
+		lower string
+		upper string
+	}{
+		{lower: "%61", upper: "%41"},
+		{lower: "%73", upper: "%53"},
+		{lower: "%73", upper: "%53"},
+		{lower: "%65", upper: "%45"},
+		{lower: "%74", upper: "%54"},
+	} {
+		for _, letter := range []string{encoded.lower, encoded.upper} {
+			prefix := "asset"[:index] + letter + "asset"[index+1:] + "://"
+			references = append(references, prefix+"asset-owned", prefix)
+		}
+	}
+	for _, prefix := range []string{
+		"a%53%73e%54://",
+		"%61S%73E%74%3a//",
+		"asset%3A//",
+		"asset%3a//",
+		"%41%53%53%45%54%3A%2F%2F",
+		"%61%73%73%65%74%3a%2f%2f",
+	} {
+		references = append(references, prefix+"asset-owned", prefix)
+	}
+	references = append(references,
+		"%41sset%3A//asset-owned%zz",
+		"%61sset%3A//asset-owned%zz",
+		"%41sset%zz%3A//",
+	)
+
+	for _, reference := range references {
+		t.Run(reference, func(t *testing.T) {
+			group := assetReferenceTestGroup(7, 71, 602, "backend-a", "project-a", "group-owned")
+			asset := assetReferenceTestAsset(7, 71, 602, "backend-a", "project-a", "group-owned", "asset-owned")
+			outcome := runAssetReferenceSubmit(t, assetReferenceSubmitFixture{
+				content:   []any{map[string]any{"type": "image_url", "image_url": map[string]any{"url": reference}}},
+				resources: []*model.AssetResource{group, asset},
+			})
+
+			if assert.NotNil(t, outcome.taskErr, "reference %q", reference) {
+				assert.Equal(t, http.StatusForbidden, outcome.taskErr.StatusCode)
+				assert.Equal(t, "asset_reference_forbidden", outcome.taskErr.Code)
+				assert.True(t, outcome.taskErr.NoRetry)
+				assert.NotContains(t, outcome.taskErr.Message, reference)
+			}
+			assert.Empty(t, outcome.calls, "encoded malformed reference %q reached upstream", reference)
+		})
+	}
+}
+
 func TestAssetReferenceAuthorizationUniqueReferenceLimit(t *testing.T) {
 	for _, tc := range []struct {
 		count      int
