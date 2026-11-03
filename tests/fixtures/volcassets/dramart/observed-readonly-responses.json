@@ -1,0 +1,109 @@
+{
+  "observations": {
+    "ArkListAssetGroups": {
+      "ResponseMetadata": {
+        "Action": "ArkListAssetGroups",
+        "Region": "cn-beijing",
+        "RequestIdSHA256": "d0ccf29bcadd559f25e3a66bafd18d69b0cc1707d1920564d3b95df28311eee3",
+        "Service": "dramart",
+        "Version": "2026-01-12"
+      },
+      "ResultSummary": {
+        "Items": {
+          "item_fields": [
+            "CreateTime",
+            "GroupType",
+            "Id",
+            "Name",
+            "ProjectName",
+            "UpdateTime"
+          ],
+          "length": 1,
+          "type": "array"
+        },
+        "PageNumber": 1,
+        "PageSize": 1,
+        "TotalCount": 32,
+        "fields": [
+          "Items",
+          "PageNumber",
+          "PageSize",
+          "TotalCount"
+        ],
+        "type": "object"
+      },
+      "http_status": 200,
+      "response_bytes": 433,
+      "top_level_fields": [
+        "ResponseMetadata",
+        "Result"
+      ]
+    },
+    "ArkListAssets": {
+      "ResponseMetadata": {
+        "Action": "ArkListAssets",
+        "Region": "cn-beijing",
+        "RequestIdSHA256": "0aadb29f35ba186b8f501a77d66d7e40111d6995c387f27ac2c5930b70c578fd",
+        "Service": "dramart",
+        "Version": "2026-01-12"
+      },
+      "ResultSummary": {
+        "Items": {
+          "item_fields": [
+            "AssetType",
+            "CreateTime",
+            "GroupId",
+            "Id",
+            "Name",
+            "ProjectName",
+            "Status",
+            "URL",
+            "UpdateTime"
+          ],
+          "length": 1,
+          "type": "array"
+        },
+        "PageNumber": 1,
+        "PageSize": 1,
+        "TotalCount": 720,
+        "fields": [
+          "Items",
+          "PageNumber",
+          "PageSize",
+          "TotalCount"
+        ],
+        "type": "object"
+      },
+      "http_status": 200,
+      "response_bytes": 1194,
+      "top_level_fields": [
+        "ResponseMetadata",
+        "Result"
+      ]
+    }
+  },
+  "probe_scope": {
+    "actions": [
+      "ArkListAssetGroups",
+      "ArkListAssets"
+    ],
+    "body": {
+      "PageSize": 1
+    },
+    "canonical_uri": "/",
+    "host": "dramart.volcengine-api.com",
+    "method": "POST",
+    "region": "cn-beijing",
+    "scheme": "https",
+    "service": "dramart",
+    "version": "2026-01-12",
+    "write_actions_called": []
+  },
+  "recorded_at_utc": "2026-11-03T04:29:25Z",
+  "sanitization": {
+    "authorization_and_credentials": "not_recorded",
+    "raw_response_bodies": "not_recorded",
+    "request_ids": "one-way SHA-256 retained; original values removed",
+    "resource_ids_names_and_urls": "removed; only response field names and pagination counts retained"
+  }
+}

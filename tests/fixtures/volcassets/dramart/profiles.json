@@ -1,0 +1,39 @@
+{
+  "ark": {
+    "algorithm": "HMAC-SHA256",
+    "canonical_uri": "/",
+    "content_type": "application/json",
+    "credential_scope": "{yyyymmdd}/{region}/{service}/request",
+    "host": "open.volcengineapi.com",
+    "method": "POST",
+    "query_contract": "Action and Version as query parameters, canonically sorted and percent-encoded",
+    "readonly_list_actions": [
+      "ListAssetGroups",
+      "ListAssets"
+    ],
+    "region": "cn-beijing",
+    "service": "ark",
+    "signed_headers": "content-type;host;x-content-sha256;x-date",
+    "task0_real_probe": "not_run; existing Ark profile contract only",
+    "version": "2024-01-01"
+  },
+  "dramart": {
+    "algorithm": "HMAC-SHA256",
+    "canonical_uri": "/",
+    "content_type": "application/json",
+    "credential_scope": "{yyyymmdd}/{region}/{service}/request",
+    "host": "dramart.volcengine-api.com",
+    "method": "POST",
+    "query_contract": "Action and Version as query parameters, canonically sorted and percent-encoded",
+    "readonly_list_actions": [
+      "ArkListAssetGroups",
+      "ArkListAssets"
+    ],
+    "region": "cn-beijing",
+    "service": "dramart",
+    "signed_headers": "content-type;host;x-content-sha256;x-date",
+    "task0_real_probe": "both actions returned HTTP 200 with matching ResponseMetadata",
+    "version": "2026-01-12"
+  },
+  "write_actions": "No Create/Update/Delete action was called or inferred in Task 0."
+}

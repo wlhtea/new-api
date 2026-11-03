@@ -1,0 +1,79 @@
+{
+  "algorithm": "HMAC-SHA256",
+  "cases": [
+    {
+      "action": "ArkListAssetGroups",
+      "expected": {
+        "authorization": "HMAC-SHA256 Credential=FAKEAK0000DRAMART00CONTRACT00FIXTURE/20260102/cn-beijing/dramart/request, SignedHeaders=content-type;host;x-content-sha256;x-date, Signature=51c8c07470592f0caf2d3eb930172a4d013e8477c75735a614ef5ceae0b675d2",
+        "canonical_headers": "content-type:application/json\nhost:dramart.volcengine-api.com\nx-content-sha256:1729b22d549da6849a05908aa9a571359b939f89d8bbb3633b56e7cc6839e6f3\nx-date:20260102T030405Z\n",
+        "canonical_request": "POST\n/\nAction=ArkListAssetGroups&Version=2026-01-12\ncontent-type:application/json\nhost:dramart.volcengine-api.com\nx-content-sha256:1729b22d549da6849a05908aa9a571359b939f89d8bbb3633b56e7cc6839e6f3\nx-date:20260102T030405Z\n\ncontent-type;host;x-content-sha256;x-date\n1729b22d549da6849a05908aa9a571359b939f89d8bbb3633b56e7cc6839e6f3",
+        "canonical_request_sha256": "37a13137047cc2ecd5aa048aeb28c2cb4a81d29d730f955557192e195dec9a43",
+        "credential_scope": "20260102/cn-beijing/dramart/request",
+        "signature": "51c8c07470592f0caf2d3eb930172a4d013e8477c75735a614ef5ceae0b675d2",
+        "string_to_sign": "HMAC-SHA256\n20260102T030405Z\n20260102/cn-beijing/dramart/request\n37a13137047cc2ecd5aa048aeb28c2cb4a81d29d730f955557192e195dec9a43",
+        "string_to_sign_sha256": "e743aaaf0c5eb780bd7f4b0037d2a26cc624ecadc752f6c93642b7a8bb140bcf"
+      },
+      "request": {
+        "body": "{\"PageSize\":1}",
+        "body_sha256": "1729b22d549da6849a05908aa9a571359b939f89d8bbb3633b56e7cc6839e6f3",
+        "canonical_query": "Action=ArkListAssetGroups&Version=2026-01-12",
+        "headers": {
+          "content-type": "application/json",
+          "host": "dramart.volcengine-api.com",
+          "x-content-sha256": "1729b22d549da6849a05908aa9a571359b939f89d8bbb3633b56e7cc6839e6f3",
+          "x-date": "20260102T030405Z"
+        },
+        "host": "dramart.volcengine-api.com",
+        "method": "POST",
+        "path": "/",
+        "query": {
+          "Action": "ArkListAssetGroups",
+          "Version": "2026-01-12"
+        },
+        "scheme": "https",
+        "signed_headers": "content-type;host;x-content-sha256;x-date"
+      }
+    },
+    {
+      "action": "ArkListAssets",
+      "expected": {
+        "authorization": "HMAC-SHA256 Credential=FAKEAK0000DRAMART00CONTRACT00FIXTURE/20260102/cn-beijing/dramart/request, SignedHeaders=content-type;host;x-content-sha256;x-date, Signature=e71deade2739c81b34180467dd4945e250200f16ef695be77723cab2e0ab4ad6",
+        "canonical_headers": "content-type:application/json\nhost:dramart.volcengine-api.com\nx-content-sha256:1729b22d549da6849a05908aa9a571359b939f89d8bbb3633b56e7cc6839e6f3\nx-date:20260102T030405Z\n",
+        "canonical_request": "POST\n/\nAction=ArkListAssets&Version=2026-01-12\ncontent-type:application/json\nhost:dramart.volcengine-api.com\nx-content-sha256:1729b22d549da6849a05908aa9a571359b939f89d8bbb3633b56e7cc6839e6f3\nx-date:20260102T030405Z\n\ncontent-type;host;x-content-sha256;x-date\n1729b22d549da6849a05908aa9a571359b939f89d8bbb3633b56e7cc6839e6f3",
+        "canonical_request_sha256": "5dfc289751c542f5cf14c65e95ed0fc775385ef8c1151e9704ff55d4504d901e",
+        "credential_scope": "20260102/cn-beijing/dramart/request",
+        "signature": "e71deade2739c81b34180467dd4945e250200f16ef695be77723cab2e0ab4ad6",
+        "string_to_sign": "HMAC-SHA256\n20260102T030405Z\n20260102/cn-beijing/dramart/request\n5dfc289751c542f5cf14c65e95ed0fc775385ef8c1151e9704ff55d4504d901e",
+        "string_to_sign_sha256": "47b6b21f4278181f84ed86b25850b1cd2b08692cc51a79bdf775760a5a4e506f"
+      },
+      "request": {
+        "body": "{\"PageSize\":1}",
+        "body_sha256": "1729b22d549da6849a05908aa9a571359b939f89d8bbb3633b56e7cc6839e6f3",
+        "canonical_query": "Action=ArkListAssets&Version=2026-01-12",
+        "headers": {
+          "content-type": "application/json",
+          "host": "dramart.volcengine-api.com",
+          "x-content-sha256": "1729b22d549da6849a05908aa9a571359b939f89d8bbb3633b56e7cc6839e6f3",
+          "x-date": "20260102T030405Z"
+        },
+        "host": "dramart.volcengine-api.com",
+        "method": "POST",
+        "path": "/",
+        "query": {
+          "Action": "ArkListAssets",
+          "Version": "2026-01-12"
+        },
+        "scheme": "https",
+        "signed_headers": "content-type;host;x-content-sha256;x-date"
+      }
+    }
+  ],
+  "description": "Deterministic official-SDK-style Volcengine HMAC-SHA256 requests; all credentials are fake.",
+  "fake_credentials": {
+    "access_key": "FAKEAK0000DRAMART00CONTRACT00FIXTURE",
+    "secret_key": "ZmFrZS1zZWNyZXQta2V5LWRyYW1hcnQtY29udHJhY3QtZml4dHVyZQ=="
+  },
+  "region": "cn-beijing",
+  "service": "dramart",
+  "version": "2026-01-12"
+}
