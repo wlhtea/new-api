@@ -102,10 +102,9 @@ export function VolcCredentialDialog({
   }, [t, tokenId])
 
   useEffect(() => {
+    clearCredential()
     if (open && tokenId) {
       void loadCredential()
-    } else {
-      clearCredential()
     }
     return () => {
       requestEpoch.current += 1
