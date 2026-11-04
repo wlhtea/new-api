@@ -3462,7 +3462,7 @@
     "Leave empty to match all models": "留空匹配所有模型",
     "Leave empty to use account email": "留空以使用账户邮箱",
     "Leave empty to use default": "留空使用默认",
-    "Leave empty to use https://open.volcengineapi.com (Ark) or https://dramart.volcengine-api.com (Dramart)": "留空则使用 https://open.volcengineapi.com（Ark）或 https://dramart.volcengine-api.com（Dramart）",
+    "Leave empty to use https://open.volcengineapi.com for both Ark and Dramart": "留空时，Ark 和 Dramart 均使用 https://open.volcengineapi.com",
     "Leave empty to use system temp directory": "留空使用系统临时目录",
     "Leave empty to use the site default ({{amount}})": "留空则使用系统默认值（{{amount}}）",
     "Leave empty to use username": "留空以使用用户名",

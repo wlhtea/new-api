@@ -56,7 +56,7 @@ export const CHANNEL_TYPE_CONFIGS: Record<number, ChannelTypeConfig> = {
     icon: 'Volcengine',
     hints: {
       baseUrl:
-        'Leave empty to use https://open.volcengineapi.com (Ark) or https://dramart.volcengine-api.com (Dramart)',
+        'Leave empty to use https://open.volcengineapi.com for both Ark and Dramart',
       key: 'Format: Access Key ID|Secret Access Key',
     },
   },

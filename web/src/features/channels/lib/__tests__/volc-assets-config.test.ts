@@ -42,7 +42,7 @@ const channelTypeName = (type: number) =>
 
 const descriptionKey = 'Connect to Volcengine Ark and Dramart asset services'
 const baseUrlHint =
-  'Leave empty to use https://open.volcengineapi.com (Ark) or https://dramart.volcengine-api.com (Dramart)'
+  'Leave empty to use https://open.volcengineapi.com for both Ark and Dramart'
 const keyHint = 'Format: Access Key ID|Secret Access Key'
 
 describe('VolcAssets channel configuration', () => {
@@ -77,7 +77,7 @@ describe('VolcAssets channel configuration', () => {
     expect(zh.translation).toMatchObject({
       [descriptionKey]: '接入火山方舟与 Dramart 资产服务',
       [baseUrlHint]:
-        '留空则使用 https://open.volcengineapi.com（Ark）或 https://dramart.volcengine-api.com（Dramart）',
+        '留空时，Ark 和 Dramart 均使用 https://open.volcengineapi.com',
       [keyHint]: '格式：Access Key ID|Secret Access Key',
     })
   })
@@ -99,7 +99,7 @@ describe('VolcAssets channel configuration', () => {
     )
     expect(getChannelTypeHints(CHANNEL_TYPE_VOLC_ASSETS)).toEqual({
       baseUrl:
-        'Leave empty to use https://open.volcengineapi.com (Ark) or https://dramart.volcengine-api.com (Dramart)',
+        'Leave empty to use https://open.volcengineapi.com for both Ark and Dramart',
       key: 'Format: Access Key ID|Secret Access Key',
     })
   })

@@ -3462,7 +3462,7 @@
     "Leave empty to match all models": "空欄の場合はすべてのモデルに一致",
     "Leave empty to use account email": "アカウントのメールアドレスを使用するには空のままにしてください",
     "Leave empty to use default": "デフォルトを使用する場合は空欄にしてください",
-    "Leave empty to use https://open.volcengineapi.com (Ark) or https://dramart.volcengine-api.com (Dramart)": "空欄の場合は https://open.volcengineapi.com（Ark）または https://dramart.volcengine-api.com（Dramart）を使用",
+    "Leave empty to use https://open.volcengineapi.com for both Ark and Dramart": "空欄の場合、Ark と Dramart の両方で https://open.volcengineapi.com を使用します",
     "Leave empty to use system temp directory": "空欄でシステムの一時ディレクトリを使用",
     "Leave empty to use the site default ({{amount}})": "空欄の場合はシステムのデフォルト値（{{amount}}）を使用します",
     "Leave empty to use username": "ユーザー名を使用するには空のままにしてください",

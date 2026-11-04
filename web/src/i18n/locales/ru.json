@@ -3462,7 +3462,7 @@
     "Leave empty to match all models": "Оставьте пустым, чтобы сопоставлять все модели",
     "Leave empty to use account email": "Оставьте пустым, чтобы использовать электронную почту учетной записи",
     "Leave empty to use default": "Оставьте пустым для использования по умолчанию",
-    "Leave empty to use https://open.volcengineapi.com (Ark) or https://dramart.volcengine-api.com (Dramart)": "Оставьте пустым, чтобы использовать https://open.volcengineapi.com (Ark) или https://dramart.volcengine-api.com (Dramart)",
+    "Leave empty to use https://open.volcengineapi.com for both Ark and Dramart": "Оставьте пустым, чтобы использовать https://open.volcengineapi.com как для Ark, так и для Dramart",
     "Leave empty to use system temp directory": "Оставьте пустым для системного временного каталога",
     "Leave empty to use the site default ({{amount}})": "Оставьте пустым, чтобы использовать значение сайта по умолчанию ({{amount}})",
     "Leave empty to use username": "Оставьте пустым, чтобы использовать имя пользователя",

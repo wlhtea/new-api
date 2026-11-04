@@ -301,8 +301,8 @@ test.each([
   {
     type: CHANNEL_TYPE_VOLC_ASSETS,
     label: /^Base URL/,
-    url: 'Leave empty to use https://open.volcengineapi.com (Ark) or https://dramart.volcengine-api.com (Dramart)',
-    savedUrl: 'https://dramart.volcengine-api.com',
+    url: 'Leave empty to use https://open.volcengineapi.com for both Ark and Dramart',
+    savedUrl: 'https://open.volcengineapi.com',
   },
 ])(
   'editing type $type keeps the URL placeholder out of the saved address',
