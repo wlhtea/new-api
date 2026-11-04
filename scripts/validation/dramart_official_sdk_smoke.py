@@ -11,8 +11,12 @@ Credentials are read only from environment variables. Core variables are
 ``DRAMART_ASSET_URL`` and ``DRAMART_TEST_NAME``. Optional auth matrix variables
 are ``DRAMART_AUTH_CASES`` (valid, wrong_sk, revoked_ak, expired_token),
 ``DRAMART_AUTH_EXPECTATIONS_JSON`` and the corresponding wrong/revoked/expired
-credential variables. Expected results are supplied by the runtime environment,
-not inferred from upstream behavior.
+credential variables. ``expired_token`` uses the independent
+``DRAMART_EXPIRED_ACCESS_KEY`` and ``DRAMART_EXPIRED_SECRET_KEY`` pair with an
+empty Volc session token. Before selecting that case, the caller must externally
+set the ``expired_time`` of the NewAPI Token owning that pair to a past time;
+this script never modifies the Token. Expected results are supplied by the
+runtime environment, not inferred from upstream behavior.
 
 Output is a single JSON report containing only allow-listed summaries. SDK
 imports are delayed until execution, and all output is recursively sanitized
@@ -97,6 +101,7 @@ def _https_endpoint(base_url, variable_name):
     if (
         endpoint.scheme != "https"
         or not endpoint.netloc
+        or not endpoint.hostname
         or endpoint.username is not None
         or endpoint.password is not None
     ):
@@ -252,6 +257,8 @@ def run_video(environ, ark_class):
     client = ark_class(
         base_url=environ["DRAMART_ARK_BASE_URL"],
         api_key=environ["DRAMART_API_KEY"],
+        timeout=30,
+        max_retries=0,
     )
     tasks = client.content_generation.tasks
     created = tasks.create(
@@ -341,14 +348,16 @@ def _selected_auth_cases(environ):
 def _auth_required_environment(cases):
     required = {"DRAMART_BASE_URL"}
     for case in cases:
-        if case in {"valid", "expired_token"}:
+        if case == "valid":
             required.update(("DRAMART_ACCESS_KEY", "DRAMART_SECRET_KEY"))
         if case == "wrong_sk":
             required.update(("DRAMART_ACCESS_KEY", "DRAMART_WRONG_SECRET_KEY"))
         if case == "revoked_ak":
             required.update(("DRAMART_REVOKED_ACCESS_KEY", "DRAMART_REVOKED_SECRET_KEY"))
         if case == "expired_token":
-            required.add("DRAMART_EXPIRED_TOKEN")
+            required.update(
+                ("DRAMART_EXPIRED_ACCESS_KEY", "DRAMART_EXPIRED_SECRET_KEY")
+            )
     order = (
         "DRAMART_BASE_URL",
         "DRAMART_ACCESS_KEY",
@@ -356,7 +365,8 @@ def _auth_required_environment(cases):
         "DRAMART_WRONG_SECRET_KEY",
         "DRAMART_REVOKED_ACCESS_KEY",
         "DRAMART_REVOKED_SECRET_KEY",
-        "DRAMART_EXPIRED_TOKEN",
+        "DRAMART_EXPIRED_ACCESS_KEY",
+        "DRAMART_EXPIRED_SECRET_KEY",
     )
     return [name for name in order if name in required]
 
@@ -370,10 +380,14 @@ def _auth_credentials(case, environ):
             environ["DRAMART_REVOKED_SECRET_KEY"],
             "",
         )
-    session_token = ""
     if case == "expired_token":
-        session_token = environ["DRAMART_EXPIRED_TOKEN"]
-    elif case == "valid":
+        return (
+            environ["DRAMART_EXPIRED_ACCESS_KEY"],
+            environ["DRAMART_EXPIRED_SECRET_KEY"],
+            "",
+        )
+    session_token = ""
+    if case == "valid":
         session_token = environ.get("DRAMART_SESSION_TOKEN", "")
     return environ["DRAMART_ACCESS_KEY"], environ["DRAMART_SECRET_KEY"], session_token
 
@@ -404,6 +418,25 @@ def _run_auth_credentials(environ, sdk, access_key, secret_key, session_token=""
     return results
 
 
+def _validate_auth_expectation(expected):
+    if not isinstance(expected, dict) or not set(expected) <= {
+        "error_code",
+        "exception_type",
+        "http_status",
+    }:
+        raise ValueError("auth expectation contains an unsupported field")
+    for key in ("error_code", "exception_type"):
+        if key in expected and (
+            not isinstance(expected[key], str) or not expected[key].strip()
+        ):
+            raise ValueError(f"auth expectation {key} must be a non-empty string")
+    if "http_status" in expected and (
+        not isinstance(expected["http_status"], int)
+        or isinstance(expected["http_status"], bool)
+    ):
+        raise ValueError("auth expectation http_status must be an integer")
+
+
 def _parse_auth_expectations(environ):
     raw = environ.get("DRAMART_AUTH_EXPECTATIONS_JSON", "")
     expectations = json.loads(raw) if raw else {}
@@ -413,23 +446,16 @@ def _parse_auth_expectations(environ):
         if not isinstance(case_expectations, dict):
             raise ValueError("auth case expectations must be an object")
         for expected in case_expectations.values():
-            if not isinstance(expected, dict) or not set(expected) <= {
-                "error_code",
-                "exception_type",
-                "http_status",
-            }:
-                raise ValueError("auth expectation contains an unsupported field")
+            _validate_auth_expectation(expected)
     return expectations
 
 
 def _missing_auth_expectations(environ, cases, expectations):
-    if cases == ["valid"] and not environ.get("DRAMART_AUTH_EXPECTATIONS_JSON", ""):
-        return []
     return [
         f"{case}/{action}"
         for case in cases
         for action in AUTH_ACTIONS
-        if action not in expectations.get(case, {})
+        if not expectations.get(case, {}).get(action)
     ]
 
 
@@ -449,16 +475,12 @@ def run_auth_cases(environ, sdk, cases, expectations):
             if include_case:
                 result["case"] = case
             expected = case_expectations.get(result["Action"])
-            if expected is not None:
-                if not isinstance(expected, dict) or not set(expected) <= {
-                    "error_code",
-                    "exception_type",
-                    "http_status",
-                }:
-                    raise ValueError("auth expectation contains an unsupported field")
-                passed = all(result.get(key) == value for key, value in expected.items())
-                result["assertion_passed"] = passed
-                all_passed = all_passed and passed
+            if not expected:
+                raise ValueError("auth expectation must be a non-empty object")
+            _validate_auth_expectation(expected)
+            passed = all(result.get(key) == value for key, value in expected.items())
+            result["assertion_passed"] = passed
+            all_passed = all_passed and passed
             results.append(result)
     return results, all_passed
 
@@ -535,6 +557,11 @@ def _missing_environment(environ, required):
     return [name for name in required if not environ.get(name, "").strip()]
 
 
+def _preflight_https_endpoints(environ, variable_names):
+    for variable_name in variable_names:
+        _https_endpoint(environ[variable_name], variable_name)
+
+
 def _main(argv=None, environ=None, stdout=None, volcengine_loader=None, ark_loader=None):
     parser = _ArgumentParser()
     parser.add_argument(
@@ -600,6 +627,9 @@ def _main(argv=None, environ=None, stdout=None, volcengine_loader=None, ark_load
                 stdout,
             )
             return 2
+        _preflight_https_endpoints(
+            environ, ("DRAMART_BASE_URL", "DRAMART_ARK_BASE_URL")
+        )
         sdk = (volcengine_loader or _load_volcengine_sdk)()
         auth_results, auth_ok = run_auth_cases(environ, sdk, cases, expectations)
         phase_results = {"auth": {"ok": auth_ok, "results": auth_results}}
@@ -648,6 +678,7 @@ def _main(argv=None, environ=None, stdout=None, volcengine_loader=None, ark_load
                 stdout,
             )
             return 2
+        _preflight_https_endpoints(environ, ("DRAMART_ARK_BASE_URL",))
         ark_class = (ark_loader or _load_ark_sdk)()
         _emit(
             {"ok": True, "phase": "video", "results": run_video(environ, ark_class)},
@@ -679,6 +710,7 @@ def _main(argv=None, environ=None, stdout=None, volcengine_loader=None, ark_load
                 stdout,
             )
             return 2
+        _preflight_https_endpoints(environ, ("DRAMART_BASE_URL",))
         sdk = (volcengine_loader or _load_volcengine_sdk)()
         _emit(
             {"ok": True, "phase": "assets", "results": run_assets(environ, sdk)},
@@ -701,6 +733,7 @@ def _main(argv=None, environ=None, stdout=None, volcengine_loader=None, ark_load
                 stdout,
             )
             return 2
+        _preflight_https_endpoints(environ, ("DRAMART_BASE_URL",))
         expectations = _parse_auth_expectations(environ)
         missing_expectations = _missing_auth_expectations(environ, cases, expectations)
         if missing_expectations:

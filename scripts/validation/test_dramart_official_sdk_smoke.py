@@ -122,6 +122,17 @@ class AuthTests(unittest.TestCase):
                 "DRAMART_BASE_URL": "https://dramart.example.test",
                 "DRAMART_ACCESS_KEY": "unit-ak",
                 "DRAMART_SECRET_KEY": "unit-sk",
+                "DRAMART_AUTH_EXPECTATIONS_JSON": json.dumps(
+                    {
+                        "valid": {
+                            "ArkGetAsset": {
+                                "error_code": "ResourceNotFound",
+                                "http_status": 404,
+                            },
+                            "ArkListAssets": {"http_status": 200},
+                        }
+                    }
+                ),
             },
             stdout=stdout,
             volcengine_loader=lambda: sdk,
@@ -153,10 +164,15 @@ class AuthTests(unittest.TestCase):
                 "results": [
                     {
                         "Action": "ArkGetAsset",
+                        "assertion_passed": True,
                         "error_code": "ResourceNotFound",
                         "http_status": 404,
                     },
-                    {"Action": "ArkListAssets", "http_status": 200},
+                    {
+                        "Action": "ArkListAssets",
+                        "assertion_passed": True,
+                        "http_status": 200,
+                    },
                 ],
             },
             report,
@@ -196,6 +212,18 @@ class AuthTests(unittest.TestCase):
                     "DRAMART_BASE_URL": "https://dramart.example.test",
                     "DRAMART_ACCESS_KEY": "unit-ak",
                     "DRAMART_SECRET_KEY": "unit-sk",
+                    "DRAMART_AUTH_EXPECTATIONS_JSON": json.dumps(
+                        {
+                            "valid": {
+                                "ArkGetAsset": {
+                                    "error_code": "InvalidCredential-unit-ak",
+                                    "exception_type": "FakeUpstreamError",
+                                    "http_status": 403,
+                                },
+                                "ArkListAssets": {"http_status": 200},
+                            }
+                        }
+                    ),
                 },
                 stdout=stdout,
                 volcengine_loader=lambda: sdk,
@@ -216,11 +244,16 @@ class AuthTests(unittest.TestCase):
                 "results": [
                     {
                         "Action": "ArkGetAsset",
+                        "assertion_passed": True,
                         "error_code": "InvalidCredential-[REDACTED]",
                         "exception_type": "FakeUpstreamError",
                         "http_status": 403,
                     },
-                    {"Action": "ArkListAssets", "http_status": 200},
+                    {
+                        "Action": "ArkListAssets",
+                        "assertion_passed": True,
+                        "http_status": 200,
+                    },
                 ],
             },
             json.loads(output),
@@ -238,7 +271,7 @@ class AuthTests(unittest.TestCase):
             def json(self, action, query, body):
                 self.calls.append((action, query, json.loads(body)))
                 args = self.service_info.credentials.args
-                if len(args) == 5:
+                if args[0] == "expired-ak":
                     code = "ExpiredToken"
                 elif args[0] == "revoked-ak":
                     code = "InvalidAccessKeyId"
@@ -284,7 +317,8 @@ class AuthTests(unittest.TestCase):
                 "DRAMART_WRONG_SECRET_KEY": "wrong-sk",
                 "DRAMART_REVOKED_ACCESS_KEY": "revoked-ak",
                 "DRAMART_REVOKED_SECRET_KEY": "revoked-sk",
-                "DRAMART_EXPIRED_TOKEN": "expired-token",
+                "DRAMART_EXPIRED_ACCESS_KEY": "expired-ak",
+                "DRAMART_EXPIRED_SECRET_KEY": "expired-sk",
                 "DRAMART_AUTH_CASES": "valid,wrong_sk,revoked_ak,expired_token",
                 "DRAMART_AUTH_EXPECTATIONS_JSON": json.dumps(expectations),
             },
@@ -306,9 +340,229 @@ class AuthTests(unittest.TestCase):
                 ("valid-ak", "valid-sk", "dramart", "cn-beijing"),
                 ("valid-ak", "wrong-sk", "dramart", "cn-beijing"),
                 ("revoked-ak", "revoked-sk", "dramart", "cn-beijing"),
-                ("valid-ak", "valid-sk", "dramart", "cn-beijing", "expired-token"),
+                ("expired-ak", "expired-sk", "dramart", "cn-beijing"),
             ],
             [instance.service_info.credentials.args for instance in MatrixService.instances],
+        )
+
+
+    def test_valid_unauthorized_without_expectations_fails_before_sdk_import(self):
+        class UnauthorizedService(FakeService):
+            def json(self, action, query, body):
+                self.calls.append((action, query, json.loads(body)))
+                return {
+                    "ResponseMetadata": {
+                        "HttpStatusCode": 401,
+                        "Error": {"Code": "Unauthorized"},
+                    }
+                }
+
+        sdk = fake_volcengine_sdk(UnauthorizedService)
+        loader_calls = []
+        stdout = io.StringIO()
+
+        def loader():
+            loader_calls.append(True)
+            return sdk
+
+        result = smoke.main(
+            ["auth"],
+            environ={
+                "DRAMART_BASE_URL": "https://dramart.example.test",
+                "DRAMART_ACCESS_KEY": "wrong-ak",
+                "DRAMART_SECRET_KEY": "wrong-sk",
+            },
+            stdout=stdout,
+            volcengine_loader=loader,
+        )
+
+        self.assertEqual(2, result)
+        self.assertEqual([], loader_calls)
+        self.assertEqual(
+            {
+                "error_code": "MissingAuthExpectation",
+                "missing": ["valid/ArkGetAsset", "valid/ArkListAssets"],
+                "ok": False,
+                "phase": "auth",
+            },
+            json.loads(stdout.getvalue()),
+        )
+
+
+    def test_empty_auth_expectation_fails_before_sdk_import(self):
+        loader_calls = []
+        stdout = io.StringIO()
+        expectations = {
+            "valid": {action: {} for action in ("ArkGetAsset", "ArkListAssets")}
+        }
+
+        def loader():
+            loader_calls.append(True)
+            return fake_volcengine_sdk()
+
+        result = smoke.main(
+            ["auth"],
+            environ={
+                "DRAMART_BASE_URL": "https://dramart.example.test",
+                "DRAMART_ACCESS_KEY": "unit-ak",
+                "DRAMART_SECRET_KEY": "unit-sk",
+                "DRAMART_AUTH_EXPECTATIONS_JSON": json.dumps(expectations),
+            },
+            stdout=stdout,
+            volcengine_loader=loader,
+        )
+
+        self.assertEqual(2, result)
+        self.assertEqual([], loader_calls)
+        self.assertEqual(
+            {
+                "error_code": "MissingAuthExpectation",
+                "missing": ["valid/ArkGetAsset", "valid/ArkListAssets"],
+                "ok": False,
+                "phase": "auth",
+            },
+            json.loads(stdout.getvalue()),
+        )
+
+
+    def test_auth_expectation_field_types_fail_before_sdk_import(self):
+        invalid_expectations = (
+            {"error_code": ""},
+            {"error_code": "   "},
+            {"error_code": 401},
+            {"exception_type": ""},
+            {"exception_type": 7},
+            {"http_status": True},
+            {"http_status": "401"},
+        )
+        for invalid in invalid_expectations:
+            with self.subTest(invalid=invalid):
+                loader_calls = []
+                stdout = io.StringIO()
+                expectations = {
+                    "valid": {
+                        "ArkGetAsset": invalid,
+                        "ArkListAssets": {"http_status": 401},
+                    }
+                }
+
+                def loader():
+                    loader_calls.append(True)
+                    return fake_volcengine_sdk()
+
+                result = smoke.main(
+                    ["auth"],
+                    environ={
+                        "DRAMART_BASE_URL": "https://dramart.example.test",
+                        "DRAMART_ACCESS_KEY": "unit-ak",
+                        "DRAMART_SECRET_KEY": "unit-sk",
+                        "DRAMART_AUTH_EXPECTATIONS_JSON": json.dumps(expectations),
+                    },
+                    stdout=stdout,
+                    volcengine_loader=loader,
+                )
+
+                self.assertEqual(1, result)
+                self.assertEqual([], loader_calls)
+                report = json.loads(stdout.getvalue())
+                self.assertFalse(report["ok"])
+                self.assertEqual("ValueError", report["exception_type"])
+
+
+    def test_expired_token_uses_dedicated_credentials_without_session_token(self):
+        class ExpiredService(FakeService):
+            def json(self, action, query, body):
+                self.calls.append((action, query, json.loads(body)))
+                return {
+                    "ResponseMetadata": {
+                        "HttpStatusCode": 403,
+                        "Error": {"Code": "ExpiredToken"},
+                    }
+                }
+
+        sdk = fake_volcengine_sdk(ExpiredService)
+        stdout = io.StringIO()
+        expectations = {
+            "expired_token": {
+                action: {"error_code": "ExpiredToken", "http_status": 403}
+                for action in ("ArkGetAsset", "ArkListAssets")
+            }
+        }
+        result = smoke.main(
+            ["auth"],
+            environ={
+                "DRAMART_BASE_URL": "https://dramart.example.test",
+                "DRAMART_ACCESS_KEY": "valid-ak",
+                "DRAMART_SECRET_KEY": "valid-sk",
+                "DRAMART_EXPIRED_ACCESS_KEY": "expired-ak",
+                "DRAMART_EXPIRED_SECRET_KEY": "expired-sk",
+                "DRAMART_AUTH_CASES": "expired_token",
+                "DRAMART_AUTH_EXPECTATIONS_JSON": json.dumps(expectations),
+            },
+            stdout=stdout,
+            volcengine_loader=lambda: sdk,
+        )
+
+        self.assertEqual(0, result, stdout.getvalue())
+        self.assertEqual(
+            ("expired-ak", "expired-sk", "dramart", "cn-beijing"),
+            sdk.Service.last_instance.service_info.credentials.args,
+        )
+        report = json.loads(stdout.getvalue())
+        self.assertTrue(report["ok"])
+        self.assertTrue(all(item["assertion_passed"] for item in report["results"]))
+
+
+    def test_legacy_expired_token_variable_is_missing_environment(self):
+        class LegacyExpiredService(FakeService):
+            def json(self, action, query, body):
+                return {
+                    "ResponseMetadata": {
+                        "HttpStatusCode": 403,
+                        "Error": {"Code": "ExpiredToken"},
+                    }
+                }
+
+        loader_calls = []
+        stdout = io.StringIO()
+        expectations = {
+            "expired_token": {
+                action: {"error_code": "ExpiredToken", "http_status": 403}
+                for action in ("ArkGetAsset", "ArkListAssets")
+            }
+        }
+
+        def loader():
+            loader_calls.append(True)
+            return fake_volcengine_sdk(LegacyExpiredService)
+
+        result = smoke.main(
+            ["auth"],
+            environ={
+                "DRAMART_BASE_URL": "https://dramart.example.test",
+                "DRAMART_ACCESS_KEY": "valid-ak",
+                "DRAMART_SECRET_KEY": "valid-sk",
+                "DRAMART_EXPIRED_TOKEN": "legacy-session-token",
+                "DRAMART_AUTH_CASES": "expired_token",
+                "DRAMART_AUTH_EXPECTATIONS_JSON": json.dumps(expectations),
+            },
+            stdout=stdout,
+            volcengine_loader=loader,
+        )
+
+        self.assertEqual(2, result)
+        self.assertEqual([], loader_calls)
+        self.assertEqual(
+            {
+                "error_code": "MissingEnvironment",
+                "missing": [
+                    "DRAMART_EXPIRED_ACCESS_KEY",
+                    "DRAMART_EXPIRED_SECRET_KEY",
+                ],
+                "ok": False,
+                "phase": "auth",
+            },
+            json.loads(stdout.getvalue()),
         )
 
 
@@ -421,6 +675,18 @@ class AuthTests(unittest.TestCase):
                 "DRAMART_BASE_URL": "https://dramart.example.test",
                 "DRAMART_ACCESS_KEY": "unit-ak",
                 "DRAMART_SECRET_KEY": "unit-sk",
+                "DRAMART_AUTH_EXPECTATIONS_JSON": json.dumps(
+                    {
+                        "valid": {
+                            "ArkGetAsset": {
+                                "error_code": "ExpiredToken",
+                                "exception_type": "JsonUpstreamError",
+                                "http_status": 401,
+                            },
+                            "ArkListAssets": {"http_status": 200},
+                        }
+                    }
+                ),
             },
             stdout=stdout,
             volcengine_loader=lambda: fake_volcengine_sdk(JsonErrorService),
@@ -725,6 +991,8 @@ class VideoTests(unittest.TestCase):
             {
                 "base_url": "https://ark.example.test/api/v3",
                 "api_key": "unit-api-key",
+                "timeout": 30,
+                "max_retries": 0,
             },
             client.kwargs,
         )
@@ -768,6 +1036,40 @@ class VideoTests(unittest.TestCase):
         )
         self.assertNotIn(environ["DRAMART_API_KEY"], stdout.getvalue())
         self.assertNotIn(environ["DRAMART_ASSET_URL"], stdout.getvalue())
+
+
+    def test_video_pending_polling_is_bounded_and_skips_final_sleep(self):
+        class PendingArk:
+            last_instance = None
+
+            def __init__(self, **kwargs):
+                type(self).last_instance = self
+                self.calls = []
+                self.content_generation = SimpleNamespace(tasks=self)
+
+            def create(self, **kwargs):
+                return SimpleNamespace(id="task-pending")
+
+            def get(self, **kwargs):
+                self.calls.append(kwargs)
+                return SimpleNamespace(id=kwargs["task_id"], status="pending")
+
+        environ = {
+            "DRAMART_ARK_BASE_URL": "https://ark.example.test/api/v3",
+            "DRAMART_API_KEY": "unit-api-key",
+            "DRAMART_VIDEO_MODEL": "video-model",
+            "DRAMART_ASSET_URL": "https://cdn.example.test/input.png",
+            "DRAMART_TEST_NAME": "sdk smoke video",
+        }
+        with mock.patch("time.sleep") as sleep:
+            with self.assertRaisesRegex(TimeoutError, "30 polls"):
+                smoke.run_video(environ, PendingArk)
+
+        client = PendingArk.last_instance
+        self.assertEqual(30, len(client.calls))
+        self.assertTrue(all(call == {"task_id": "task-pending"} for call in client.calls))
+        self.assertEqual(29, sleep.call_count)
+        sleep.assert_has_calls([mock.call(2)] * 29)
 
 
     def test_video_terminal_failure_stops_polling_immediately(self):
@@ -867,7 +1169,8 @@ class SanitizationTests(unittest.TestCase):
             "DRAMART_WRONG_SECRET_KEY": "wrong-sk-leak-value",
             "DRAMART_REVOKED_ACCESS_KEY": "revoked-ak-leak-value",
             "DRAMART_REVOKED_SECRET_KEY": "revoked-sk-leak-value",
-            "DRAMART_EXPIRED_TOKEN": "expired-token-leak-value",
+            "DRAMART_EXPIRED_ACCESS_KEY": "expired-ak-leak-value",
+            "DRAMART_EXPIRED_SECRET_KEY": "expired-sk-leak-value",
             "DRAMART_TEST_NAME": "safe-test-name",
         }
         report = {
@@ -881,8 +1184,8 @@ class SanitizationTests(unittest.TestCase):
                 ),
                 "deep": [
                     {
-                        "session_token": "expired-token-leak-value",
-                        "note": "revoked-sk-leak-value and expired-token-leak-value",
+                        "session_token": "expired-sk-leak-value",
+                        "note": "revoked-sk-leak-value and expired-ak-leak-value",
                     }
                 ],
                 "credentials": {"nested": "wrong-sk-leak-value"},
@@ -907,6 +1210,123 @@ class SanitizationTests(unittest.TestCase):
         self.assertNotIn("access_key", sanitized["nested"])
         self.assertNotIn("credentials", sanitized["nested"])
         self.assertNotIn("session_token", sanitized["nested"]["deep"][0])
+
+
+class EndpointPreflightTests(unittest.TestCase):
+    def _environ(self):
+        return {
+            "DRAMART_BASE_URL": "https://dramart.example.test",
+            "DRAMART_ACCESS_KEY": "unit-ak",
+            "DRAMART_SECRET_KEY": "unit-sk",
+            "DRAMART_ASSET_URL": "https://cdn.example.test/input.png",
+            "DRAMART_TEST_NAME": "sdk-smoke",
+            "DRAMART_ARK_BASE_URL": "https://ark.example.test/api/v3",
+            "DRAMART_API_KEY": "unit-api-key",
+            "DRAMART_VIDEO_MODEL": "video-model",
+            "DRAMART_AUTH_EXPECTATIONS_JSON": json.dumps(
+                {
+                    "valid": {
+                        "ArkGetAsset": {
+                            "error_code": "ResourceNotFound",
+                            "http_status": 404,
+                        },
+                        "ArkListAssets": {"http_status": 200},
+                    }
+                }
+            ),
+        }
+
+    def test_each_phase_rejects_invalid_endpoints_before_sdk_loaders(self):
+        phases = (
+            ("auth", ["auth"], "DRAMART_BASE_URL"),
+            ("assets", ["assets", "--allow-upstream-writes"], "DRAMART_BASE_URL"),
+            ("video", ["video", "--allow-video-billing"], "DRAMART_ARK_BASE_URL"),
+        )
+        invalid_urls = (
+            "http://upstream.example.test",
+            "https:///missing-host",
+            "https://:443",
+        )
+        for phase, arguments, url_name in phases:
+            for invalid_url in invalid_urls:
+                with self.subTest(phase=phase, invalid_url=invalid_url):
+                    environ = self._environ()
+                    environ[url_name] = invalid_url
+                    loader_calls = []
+                    stdout = io.StringIO()
+
+                    def volcengine_loader():
+                        loader_calls.append("volcengine")
+                        return fake_volcengine_sdk()
+
+                    def ark_loader():
+                        loader_calls.append("ark")
+                        return object
+
+                    result = smoke.main(
+                        arguments,
+                        environ=environ,
+                        stdout=stdout,
+                        volcengine_loader=volcengine_loader,
+                        ark_loader=ark_loader,
+                    )
+
+                    self.assertEqual(1, result, stdout.getvalue())
+                    self.assertEqual([], loader_calls)
+
+    def test_all_invalid_video_url_blocks_loaders_and_asset_writes(self):
+        class WriteTrackingService(FakeService):
+            def json(self, action, query, body):
+                payload = json.loads(body)
+                self.calls.append((action, query, payload))
+                if action == "ArkCreateAssetGroup":
+                    write_calls.append(action)
+                    return {"Result": {"Id": "group-all"}}
+                if action == "ArkCreateAsset":
+                    write_calls.append(action)
+                    return {"Result": {"Id": "asset-all"}}
+                if action == "ArkGetAsset":
+                    if payload["Id"] == smoke.UNKNOWN_RESOURCE_ID:
+                        return {
+                            "ResponseMetadata": {
+                                "HttpStatusCode": 404,
+                                "Error": {"Code": "ResourceNotFound"},
+                            }
+                        }
+                    return {"Result": {"Id": "asset-all", "Status": "Active"}}
+                return {
+                    "ResponseMetadata": {"HttpStatusCode": 200},
+                    "Result": {"Items": []},
+                }
+
+        environ = self._environ()
+        environ["DRAMART_ARK_BASE_URL"] = "http://ark.example.test/api/v3"
+        sdk = fake_volcengine_sdk(WriteTrackingService)
+        loader_calls = []
+        write_calls = []
+        stdout = io.StringIO()
+
+        def volcengine_loader():
+            loader_calls.append("volcengine")
+            return sdk
+
+        def ark_loader():
+            loader_calls.append("ark")
+            return object
+
+        result = smoke.main(
+            ["all", "--allow-upstream-writes", "--allow-video-billing"],
+            environ=environ,
+            stdout=stdout,
+            volcengine_loader=volcengine_loader,
+            ark_loader=ark_loader,
+        )
+
+        self.assertEqual(1, result, stdout.getvalue())
+        self.assertEqual(
+            {"loaders": [], "writes": []},
+            {"loaders": loader_calls, "writes": write_calls},
+        )
 
 
 class AllTests(unittest.TestCase):
@@ -1002,6 +1422,17 @@ class AllTests(unittest.TestCase):
                 "DRAMART_ARK_BASE_URL": "https://ark.example.test/api/v3",
                 "DRAMART_API_KEY": "unit-api-key",
                 "DRAMART_VIDEO_MODEL": "video-model",
+                "DRAMART_AUTH_EXPECTATIONS_JSON": json.dumps(
+                    {
+                        "valid": {
+                            "ArkGetAsset": {
+                                "error_code": "ResourceNotFound",
+                                "http_status": 404,
+                            },
+                            "ArkListAssets": {"http_status": 200},
+                        }
+                    }
+                ),
             },
             stdout=stdout,
             volcengine_loader=lambda: sdk,
