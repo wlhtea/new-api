@@ -8,7 +8,9 @@ flags and preflights every phase before importing either SDK.
 Credentials are read only from environment variables. Core variables are
 ``DRAMART_BASE_URL``, ``DRAMART_ACCESS_KEY``, ``DRAMART_SECRET_KEY``,
 ``DRAMART_ARK_BASE_URL``, ``DRAMART_API_KEY``, ``DRAMART_VIDEO_MODEL``,
-``DRAMART_ASSET_URL`` and ``DRAMART_TEST_NAME``. Optional auth matrix variables
+``DRAMART_ASSET_URL`` and ``DRAMART_TEST_NAME``. The optional
+``DRAMART_ASSET_TYPE`` controls CreateAsset's ``AssetType`` and defaults to
+``Image``; set it to ``Video`` for video assets. Optional auth matrix variables
 are ``DRAMART_AUTH_CASES`` (valid, wrong_sk, revoked_ak, expired_token),
 ``DRAMART_AUTH_EXPECTATIONS_JSON`` and the corresponding wrong/revoked/expired
 credential variables. ``expired_token`` uses the independent
@@ -227,8 +229,10 @@ def run_assets(environ, sdk):
         "ArkCreateAsset",
         {
             "GroupId": group_id,
+            "URL": environ["DRAMART_ASSET_URL"],
             "Name": environ["DRAMART_TEST_NAME"],
-            "Url": environ["DRAMART_ASSET_URL"],
+            "AssetType": environ.get("DRAMART_ASSET_TYPE", "Image"),
+            "Moderation": {"Strategy": "Skip"},
         },
     )
     asset_id = asset.get("resource_id")

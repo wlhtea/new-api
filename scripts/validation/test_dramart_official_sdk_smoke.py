@@ -764,8 +764,10 @@ class AssetTests(unittest.TestCase):
                     {},
                     {
                         "GroupId": "group-1",
+                        "URL": "https://cdn.example.test/input.png",
                         "Name": "sdk-smoke-group",
-                        "Url": "https://cdn.example.test/input.png",
+                        "AssetType": "Image",
+                        "Moderation": {"Strategy": "Skip"},
                     },
                 ),
                 ("ArkGetAsset", {}, {"Id": "asset-1"}),
@@ -814,6 +816,53 @@ class AssetTests(unittest.TestCase):
             json.loads(stdout.getvalue()),
         )
         self.assertNotIn(environ["DRAMART_ASSET_URL"], stdout.getvalue())
+
+
+    def test_assets_explicit_video_asset_type_reaches_service_json(self):
+        class AssetService(FakeService):
+            def json(self, action, query, body):
+                self.calls.append((action, query, json.loads(body)))
+                if action == "ArkCreateAssetGroup":
+                    return {"Result": {"Id": "group-video"}}
+                if action == "ArkCreateAsset":
+                    return {"Result": {"Id": "asset-video"}}
+                if action == "ArkGetAsset":
+                    return {"Result": {"Id": "asset-video", "Status": "Active"}}
+                return {"Result": {"Items": []}}
+
+        sdk = fake_volcengine_sdk(AssetService)
+        smoke.run_assets(
+            {
+                "DRAMART_BASE_URL": "https://dramart.example.test",
+                "DRAMART_ACCESS_KEY": "unit-ak",
+                "DRAMART_SECRET_KEY": "unit-sk",
+                "DRAMART_ASSET_URL": "https://cdn.example.test/input.mp4",
+                "DRAMART_TEST_NAME": "sdk-smoke-video",
+                "DRAMART_ASSET_TYPE": "Video",
+            },
+            sdk,
+        )
+
+        service = sdk.Service.last_instance
+        create_calls = [
+            call for call in service.calls if call[0] == "ArkCreateAsset"
+        ]
+        self.assertEqual(
+            [
+                (
+                    "ArkCreateAsset",
+                    {},
+                    {
+                        "GroupId": "group-video",
+                        "URL": "https://cdn.example.test/input.mp4",
+                        "Name": "sdk-smoke-video",
+                        "AssetType": "Video",
+                        "Moderation": {"Strategy": "Skip"},
+                    },
+                )
+            ],
+            create_calls,
+        )
 
 
     def test_asset_polling_is_bounded_and_does_not_sleep_after_last_attempt(self):
