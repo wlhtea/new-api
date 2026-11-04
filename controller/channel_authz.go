@@ -46,9 +46,9 @@ func taskPluginHasAssetOwnershipScope(channelType int, setting *string, otherInf
 	return false
 }
 
-// taskPluginOtherInfoSemanticallyEqual ignores JSON whitespace and object key
+// taskPluginJSONObjectsSemanticallyEqual ignores JSON whitespace and object key
 // order without allowing malformed or non-object values to fail open.
-func taskPluginOtherInfoSemanticallyEqual(a, b string) bool {
+func taskPluginJSONObjectsSemanticallyEqual(a, b string) bool {
 	decode := func(raw string) (map[string]any, bool) {
 		decoder := json.NewDecoder(strings.NewReader(raw))
 		decoder.UseNumber()
@@ -75,6 +75,10 @@ func channelHasSensitiveChanges(channel *PatchChannel, origin *model.Channel, re
 	if _, ok := requestData["setting"]; !ok {
 		effectiveSetting = origin.Setting
 	}
+	effectiveOtherInfo := channel.OtherInfo
+	if _, ok := requestData["other_info"]; !ok {
+		effectiveOtherInfo = origin.OtherInfo
+	}
 
 	if _, ok := requestData["type"]; ok && channel.Type != origin.Type {
 		return true
@@ -95,7 +99,13 @@ func channelHasSensitiveChanges(channel *PatchChannel, origin *model.Channel, re
 		return true
 	}
 	if _, ok := requestData["setting"]; ok && !equalStringPtr(channel.Setting, origin.Setting) {
-		return true
+		originScoped := taskPluginHasAssetOwnershipScope(origin.Type, origin.Setting, origin.OtherInfo)
+		updatedScoped := taskPluginHasAssetOwnershipScope(effectiveType, effectiveSetting, effectiveOtherInfo)
+		semanticallyEqual := origin.Setting != nil && channel.Setting != nil &&
+			taskPluginJSONObjectsSemanticallyEqual(*origin.Setting, *channel.Setting)
+		if origin.Type != 61 || effectiveType != 61 || (!originScoped && !updatedScoped) || !semanticallyEqual {
+			return true
+		}
 	}
 	if _, ok := requestData["other"]; ok && channel.Other != origin.Other {
 		return true
@@ -108,10 +118,10 @@ func channelHasSensitiveChanges(channel *PatchChannel, origin *model.Channel, re
 			return true
 		}
 		originScoped := taskPluginHasAssetOwnershipScope(origin.Type, origin.Setting, origin.OtherInfo)
-		updatedScoped := taskPluginHasAssetOwnershipScope(effectiveType, effectiveSetting, channel.OtherInfo)
+		updatedScoped := taskPluginHasAssetOwnershipScope(effectiveType, effectiveSetting, effectiveOtherInfo)
 		if originScoped || updatedScoped {
 			if origin.Type != 61 || effectiveType != 61 ||
-				!taskPluginOtherInfoSemanticallyEqual(origin.OtherInfo, channel.OtherInfo) {
+				!taskPluginJSONObjectsSemanticallyEqual(origin.OtherInfo, channel.OtherInfo) {
 				return true
 			}
 		}

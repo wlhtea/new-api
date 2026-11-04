@@ -535,8 +535,12 @@ func validateChannel(channel *model.Channel, isAdd bool) error {
 	if err := channel.ValidateSettings(); err != nil {
 		return common.NewMessage("Invalid channel settings format: {{error}}", map[string]any{"error": err.Error()})
 	}
+	setting, err := channel.ParseSetting()
+	if err != nil {
+		return common.NewMessage("Invalid channel settings format: {{error}}", map[string]any{"error": err.Error()})
+	}
 	if channel.Type == constant.ChannelTypeTaskPlugin {
-		pluginKey := strings.TrimSpace(channel.GetSetting().TaskPluginKey)
+		pluginKey := strings.TrimSpace(setting.TaskPluginKey)
 		if pluginKey == "" {
 			return fmt.Errorf("task plugin key is required")
 		}
@@ -559,7 +563,6 @@ func validateChannel(channel *model.Channel, isAdd bool) error {
 		}
 	}
 
-	setting := channel.GetSetting()
 	if channel.Type != constant.ChannelTypeNewAPI && len(setting.TaskExtendPluginKeys) > 0 {
 		return fmt.Errorf("task_extend_plugin_keys is only supported on New API channels")
 	}
@@ -739,14 +742,20 @@ func AddChannel(c *gin.Context) {
 
 	// Binding a plugin needs the same permission on a New API channel as the
 	// type-61 channel dedicated to it.
-	if addChannelRequest.Channel != nil &&
-		(addChannelRequest.Channel.Type == constant.ChannelTypeTaskPlugin || len(addChannelRequest.Channel.GetSetting().TaskPluginBindings()) > 0) &&
-		!authz.Can(c.GetInt("id"), c.GetInt("role"), authz.TaskPluginBind) {
-		c.JSON(http.StatusOK, gin.H{
-			"success": false,
-			"message": "task plugin channels require the task_plugin.bind permission",
-		})
-		return
+	if addChannelRequest.Channel != nil {
+		setting, parseErr := addChannelRequest.Channel.ParseSetting()
+		if parseErr != nil {
+			common.ApiError(c, parseErr)
+			return
+		}
+		if (addChannelRequest.Channel.Type == constant.ChannelTypeTaskPlugin || len(setting.TaskPluginBindings()) > 0) &&
+			!authz.Can(c.GetInt("id"), c.GetInt("role"), authz.TaskPluginBind) {
+			c.JSON(http.StatusOK, gin.H{
+				"success": false,
+				"message": "task plugin channels require the task_plugin.bind permission",
+			})
+			return
+		}
 	}
 
 	baseURLFromPluginDefault := addChannelRequest.Channel != nil &&
@@ -1087,7 +1096,38 @@ func UpdateChannel(c *gin.Context) {
 	}
 	clearChannelReadOnlyFields(&channel, requestData)
 
-	if channel.Type == constant.ChannelTypeTaskPlugin &&
+	originChannel, err := model.GetChannelById(channel.Id, true)
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	originSetting, err := originChannel.ParseSetting()
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	effectiveType := channel.Type
+	if _, ok := requestData["type"]; !ok {
+		effectiveType = originChannel.Type
+	}
+	effectiveChannel := channel.Channel
+	effectiveChannel.Type = effectiveType
+	_, settingProvided := requestData["setting"]
+	if !settingProvided {
+		effectiveChannel.Setting = originChannel.Setting
+	}
+	if _, ok := requestData["settings"]; !ok {
+		effectiveChannel.OtherSettings = originChannel.OtherSettings
+	}
+	if _, ok := requestData["base_url"]; !ok {
+		effectiveChannel.BaseURL = originChannel.BaseURL
+	}
+	effectiveSetting, err := effectiveChannel.ParseSetting()
+	if err != nil {
+		common.ApiError(c, err)
+		return
+	}
+	if effectiveType == constant.ChannelTypeTaskPlugin &&
 		!authz.Can(c.GetInt("id"), c.GetInt("role"), authz.TaskPluginBind) {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,
@@ -1096,24 +1136,21 @@ func UpdateChannel(c *gin.Context) {
 		return
 	}
 
-	baseURLFromPluginDefault := channel.Type == constant.ChannelTypeTaskPlugin &&
-		(channel.BaseURL == nil || strings.TrimSpace(*channel.BaseURL) == "")
+	baseURLFromPluginDefault := effectiveChannel.Type == constant.ChannelTypeTaskPlugin &&
+		(effectiveChannel.BaseURL == nil || strings.TrimSpace(*effectiveChannel.BaseURL) == "")
 	// 使用统一的校验函数
-	if err := validateChannel(&channel.Channel, false); err != nil {
+	if err := validateChannel(&effectiveChannel, false); err != nil {
 		common.ApiError(c, err)
 		return
+	}
+	if baseURLFromPluginDefault {
+		channel.BaseURL = effectiveChannel.BaseURL
 	}
 	// Preserve existing ChannelInfo to ensure multi-key channels keep correct state even if the client does not send ChannelInfo in the request.
-	originChannel, err := model.GetChannelById(channel.Id, true)
-	if err != nil {
-		common.ApiError(c, err)
-		return
-	}
-	originProxy := originChannel.GetSetting().Proxy
+	originProxy := originSetting.Proxy
 	proxyChanged := false
-	_, settingProvided := requestData["setting"]
 	if settingProvided {
-		newProxy, _ := service.NormalizeProxyURL(channel.GetSetting().Proxy)
+		newProxy, _ := service.NormalizeProxyURL(effectiveSetting.Proxy)
 		normalizedOriginProxy, originProxyErr := service.NormalizeProxyURL(originProxy)
 		proxyChanged = originProxyErr != nil || normalizedOriginProxy != newProxy
 	}
@@ -1121,7 +1158,7 @@ func UpdateChannel(c *gin.Context) {
 	// channel type; resubmitting an unchanged New API binding list does not, so
 	// administrators without it can still edit the rest of a gateway channel.
 	if settingProvided &&
-		!slices.Equal(channel.GetSetting().TaskPluginBindings(), originChannel.GetSetting().TaskPluginBindings()) &&
+		!slices.Equal(effectiveSetting.TaskPluginBindings(), originSetting.TaskPluginBindings()) &&
 		!authz.Can(c.GetInt("id"), c.GetInt("role"), authz.TaskPluginBind) {
 		c.JSON(http.StatusOK, gin.H{
 			"success": false,

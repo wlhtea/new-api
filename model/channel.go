@@ -1038,6 +1038,16 @@ func (channel *Channel) ValidateSettings() error {
 	return nil
 }
 
+func (channel *Channel) ParseSetting() (dto.ChannelSettings, error) {
+	setting := dto.ChannelSettings{}
+	if channel.Setting != nil && *channel.Setting != "" {
+		if err := common.Unmarshal([]byte(*channel.Setting), &setting); err != nil {
+			return dto.ChannelSettings{}, err
+		}
+	}
+	return setting, nil
+}
+
 func (channel *Channel) GetSetting() dto.ChannelSettings {
 	setting := dto.ChannelSettings{}
 	if channel.Setting != nil && *channel.Setting != "" {
