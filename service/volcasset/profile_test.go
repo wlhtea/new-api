@@ -43,7 +43,7 @@ func TestVolcAssetProfiles(t *testing.T) {
 				Service:        "dramart",
 				Version:        "2026-01-12",
 				ActionPrefix:   "Ark",
-				DefaultBaseURL: "https://dramart.volcengine-api.com",
+				DefaultBaseURL: "https://open.volcengineapi.com",
 			},
 		},
 	}
@@ -81,7 +81,7 @@ func TestVolcAssetUpstreamAction(t *testing.T) {
 			})
 		}
 	}
-	for _, logicalAction := range []string{"ListAssetGroups", "ListAssets"} {
+	for _, logicalAction := range []string{"CreateAssetGroup", "CreateAsset", "GetAsset", "ListAssetGroups", "ListAssets"} {
 		t.Run("dramart/"+logicalAction, func(t *testing.T) {
 			got, err := UpstreamAction(ProtocolDramart, logicalAction)
 			require.NoError(t, err)
@@ -92,8 +92,7 @@ func TestVolcAssetUpstreamAction(t *testing.T) {
 
 func TestVolcAssetDramartUnobservedActionsFailClosed(t *testing.T) {
 	for _, logicalAction := range []string{
-		"CreateAssetGroup", "GetAssetGroup", "UpdateAssetGroup", "DeleteAssetGroup",
-		"CreateAsset", "GetAsset", "UpdateAsset", "DeleteAsset",
+		"GetAssetGroup", "UpdateAssetGroup", "DeleteAssetGroup", "UpdateAsset", "DeleteAsset",
 	} {
 		t.Run(logicalAction, func(t *testing.T) {
 			got, err := UpstreamAction(ProtocolDramart, logicalAction)

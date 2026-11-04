@@ -301,7 +301,7 @@ func TestVolcAssetDramartUnconfirmedWriteFailsClosed(t *testing.T) {
 	engine := gin.New()
 	engine.Use(middleware.BodyStorageCleanup())
 	SetRelayRouter(engine)
-	request := httptest.NewRequest(http.MethodPost, "/v1/assets/CreateAsset", bytes.NewReader([]byte(`{"model":"seedance-assets","Name":"must-not-create"}`)))
+	request := httptest.NewRequest(http.MethodPost, "/v1/assets/UpdateAsset", bytes.NewReader([]byte(`{"model":"seedance-assets","Id":"must-not-update"}`)))
 	request.Header.Set("Authorization", "Bearer sk-routerapikey")
 	request.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()

@@ -45,8 +45,11 @@ var logicalActions = map[string]struct{}{
 // Only these Dramart actions have been observed against the real upstream.
 // Keep every other action fail closed until its wire contract is confirmed.
 var dramartObservedActions = map[string]struct{}{
-	ActionListAssetGroups: {},
-	ActionListAssets:      {},
+	ActionCreateAssetGroup: {},
+	ActionListAssetGroups:  {},
+	ActionCreateAsset:      {},
+	ActionGetAsset:         {},
+	ActionListAssets:       {},
 }
 
 var profiles = map[string]Profile{
@@ -62,7 +65,7 @@ var profiles = map[string]Profile{
 		Service:        "dramart",
 		Version:        "2026-01-12",
 		ActionPrefix:   "Ark",
-		DefaultBaseURL: "https://dramart.volcengine-api.com",
+		DefaultBaseURL: "https://open.volcengineapi.com",
 	},
 }
 
