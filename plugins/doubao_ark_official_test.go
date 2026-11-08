@@ -1,6 +1,8 @@
 package plugins_test
 
 import (
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -147,4 +149,112 @@ func TestDoubaoArkOfficialEndpointDefaultProfileAndIndependentBillingExpression(
 	})
 	require.NoError(t, err)
 	assert.InDelta(t, 2, cost, 1e-9)
+}
+
+func TestDoubaoArkOfficialSupportsSeedance20PublicAlias(t *testing.T) {
+	source, err := builtinplugins.Source("doubao_ark_official")
+	require.NoError(t, err)
+	official, err := jsplugin.NewRegistry().RegisterFactory(source, jsplugin.Options{Key: "doubao_ark_official"})
+	require.NoError(t, err)
+
+	const alias = "doubao-seedance-2.0"
+	assert.Contains(t, official.Meta.Models, alias, "the public alias must pass route model ownership before channel mapping")
+	aliasSchema, aliasExamples := official.Meta.UsageForModel(alias)
+	canonicalSchema, canonicalExamples := official.Meta.UsageForModel(doubaoNativeTestModelName)
+	assert.Equal(t, canonicalSchema, aliasSchema)
+	assert.Equal(t, canonicalExamples, aliasExamples)
+
+	info := &relaycommon.RelayInfo{
+		ChannelMeta:     &relaycommon.ChannelMeta{ChannelBaseUrl: doubaoBaseURL, UpstreamModelName: alias},
+		OriginModelName: alias,
+		TaskRelayInfo:   &relaycommon.TaskRelayInfo{Action: "text_to_video"},
+	}
+	adaptor := taskplugin.New(official)
+	adaptor.Init(info)
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest(http.MethodPost, "/api/v3/contents/generations/tasks", nil)
+	ctx.Set("task_request", map[string]any{
+		"model": alias, "prompt": "a lighthouse", "seconds": 4,
+		"metadata": map[string]any{"resolution": "480p", "content": []any{}},
+	})
+	require.Nil(t, adaptor.ValidateRequestAndSetAction(ctx, info))
+	facts, err := adaptor.ExtractUsageFactsValidated(ctx, info)
+	require.NoError(t, err)
+	assert.Equal(t, "480p", facts["resolution"])
+	assert.Equal(t, "none", facts["video_input"])
+	assert.Positive(t, facts["tokens"])
+	assertSeedance20AliasParity(t, official, "/api/v3/contents/generations/tasks")
+}
+
+func assertSeedance20AliasParity(t *testing.T, plugin *jsplugin.LoadedPlugin, route string) {
+	t.Helper()
+	const alias = "doubao-seedance-2.0"
+	for _, model := range []string{doubaoNativeTestModelName, alias} {
+		t.Run("direct submit "+model, func(t *testing.T) {
+			info := &relaycommon.RelayInfo{
+				ChannelMeta:     &relaycommon.ChannelMeta{ChannelBaseUrl: doubaoBaseURL, UpstreamModelName: model},
+				OriginModelName: model,
+				TaskRelayInfo:   &relaycommon.TaskRelayInfo{Action: "text_to_video"},
+			}
+			adaptor := taskplugin.New(plugin)
+			adaptor.Init(info)
+			ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+			ctx.Request = httptest.NewRequest(http.MethodPost, route, nil)
+			ctx.Set("task_request", map[string]any{
+				"model": model, "prompt": "a lighthouse", "seconds": 4,
+				"metadata": map[string]any{"resolution": "480p", "content": []any{}},
+			})
+			require.Nil(t, adaptor.ValidateRequestAndSetAction(ctx, info))
+			reader, err := adaptor.BuildRequestBody(ctx, info)
+			require.NoError(t, err)
+			encoded, err := io.ReadAll(reader)
+			require.NoError(t, err)
+			var body map[string]any
+			require.NoError(t, common.Unmarshal(encoded, &body))
+			assert.Equal(t, model, body["model"], "no implicit model mapping is allowed")
+		})
+	}
+
+	for _, resolution := range []string{"480p", "720p", "1080p", "4k"} {
+		for _, withVideo := range []bool{false, true} {
+			name := resolution + " video=" + fmt.Sprint(withVideo)
+			t.Run(name, func(t *testing.T) {
+				ratio := func(model string) any {
+					content := []any{}
+					if withVideo {
+						content = append(content, map[string]any{"type": "video_url", "video_url": map[string]any{"url": "https://example.com/reference.mp4"}})
+					}
+					driver := map[string]any{
+						"model": model, "upstreamModel": model, "action": "text_to_video", "usagePurpose": "billing_ratios",
+						"requestBody": map[string]any{"model": model, "metadata": map[string]any{"resolution": resolution, "content": content}},
+					}
+					value, err := plugin.Engine.Call(t.Context(), "extractUsage", driver)
+					require.NoError(t, err)
+					if value == nil {
+						return nil
+					}
+					return alibabaObject(t, value)
+				}
+				canonical := ratio(doubaoNativeTestModelName)
+				assert.Equal(t, canonical, ratio(alias), "alias and canonical legacy billing ratios must match")
+				var expected any
+				if withVideo && (resolution == "480p" || resolution == "720p") {
+					expected = map[string]any{"video_input_ratio": float64(28) / 46}
+				} else if resolution == "1080p" {
+					if withVideo {
+						expected = map[string]any{"video_input_ratio": float64(31) / 46}
+					} else {
+						expected = map[string]any{"video_input_ratio": float64(51) / 46}
+					}
+				} else if resolution == "4k" {
+					if withVideo {
+						expected = map[string]any{"video_input_ratio": float64(16) / 46}
+					} else {
+						expected = map[string]any{"video_input_ratio": float64(26) / 46}
+					}
+				}
+				assert.Equal(t, expected, canonical, "canonical ratio is the independent oracle")
+			})
+		}
+	}
 }

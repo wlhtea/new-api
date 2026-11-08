@@ -27,6 +27,14 @@ func assertDoubaoOfficialNativeOperationLogCount(t *testing.T, expectedTotal int
 }
 
 func TestDoubaoArkOfficialNativeAliasDispatchesCreateAndQuery(t *testing.T) {
+	for _, modelName := range []string{"doubao-seedance-2-0-260128", doubaoArkAliasTestModel} {
+		t.Run(modelName, func(t *testing.T) {
+			testDoubaoArkOfficialNativeAliasDispatchesCreateAndQuery(t, modelName)
+		})
+	}
+}
+
+func testDoubaoArkOfficialNativeAliasDispatchesCreateAndQuery(t *testing.T, modelName string) {
 	previousDB := model.DB
 	previousLogDB := model.LOG_DB
 	previousLogConsume := common.LogConsumeEnabled
@@ -73,7 +81,7 @@ func TestDoubaoArkOfficialNativeAliasDispatchesCreateAndQuery(t *testing.T) {
 			func(c *gin.Context) {
 				submitCalls.Add(1)
 				assert.Equal(t, "doubao_ark_official", c.GetString("task_plugin_key"))
-				assert.Equal(t, doubaoArkAliasTestModel, c.GetString("resolved_task_model"))
+				assert.Equal(t, modelName, c.GetString("resolved_task_model"))
 				c.JSON(http.StatusOK, gin.H{"id": "cgt-alias-create"})
 			},
 		}
@@ -86,7 +94,7 @@ func TestDoubaoArkOfficialNativeAliasDispatchesCreateAndQuery(t *testing.T) {
 
 	create := httptest.NewRecorder()
 	createRequest := httptest.NewRequest(http.MethodPost, "/api/v3/contents/generations/tasks", strings.NewReader(
-		`{"model":"`+doubaoArkAliasTestModel+`","content":[{"type":"text","text":"a lighthouse"}]}`,
+		`{"model":"`+modelName+`","content":[{"type":"text","text":"a lighthouse"}]}`,
 	))
 	createRequest.Header.Set("Content-Type", "application/json")
 	outer.ServeHTTP(create, createRequest)
@@ -112,4 +120,4 @@ func TestDoubaoArkOfficialNativeAliasDispatchesCreateAndQuery(t *testing.T) {
 	assertDoubaoOfficialNativeOperationLogCount(t, 0)
 }
 
-const doubaoArkAliasTestModel = "doubao-seedance-2-0-260128"
+const doubaoArkAliasTestModel = "doubao-seedance-2.0"
