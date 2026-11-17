@@ -54,8 +54,11 @@ func GetVolcAssetOriginalBody(c *gin.Context) ([]byte, bool) {
 	return bytes.Clone(body), true
 }
 
-// ValidateVolcAssetJSONBody rejects null and non-object JSON before bearer
-// model authorization can turn an empty model into a different error.
+// ValidateVolcAssetJSONBody rejects null and non-object JSON on the Bearer
+// asset route and pins routing to the fixed pseudo model. The official asset
+// API has no "model" field, so clients may omit it; any model value a client
+// still sends is ignored for token limits, channel selection and billing, and
+// RelayVolcAsset strips it before signing the upstream request.
 func ValidateVolcAssetJSONBody() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !strings.HasPrefix(c.Request.URL.Path, "/v1/assets/") {
@@ -88,6 +91,7 @@ func ValidateVolcAssetJSONBody() gin.HandlerFunc {
 			return
 		}
 		c.Request.Body = storage
+		c.Set(contextKeyTaskPluginEndpointModel, ModelRequest{Model: VolcAssetRoutingModel})
 		c.Next()
 	}
 }
