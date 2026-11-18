@@ -1,0 +1,3767 @@
+[
+ {
+  "name": "p5_g01_groups_public",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"Public\"}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p5_g02_groups_liveness",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"LivenessFace\"}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p5_g03_assets_liveness",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"LivenessFace\"}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p5_g04_assets_public",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"Public\"}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p5_g05_groups_sort_updatetime",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"SortBy\": \"UpdateTime\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p5_g06_assets_sort_groupid",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"SortBy\": \"GroupId\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p5_g07_groups_sort_groupid",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"SortBy\": \"GroupId\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.SortBy",
+   "message": "The specified parameter SortBy is invalid.",
+   "data": {
+    "__Message.parameter": "SortBy"
+   }
+  }
+ },
+ {
+  "name": "p5_g08_sortorder_lower",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"SortOrder\": \"asc\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.SortOrder",
+   "message": "The specified parameter SortOrder is invalid.",
+   "data": {
+    "__Message.parameter": "SortOrder"
+   }
+  }
+ },
+ {
+  "name": "p5_g09_pagenumber_only",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"PageNumber\": 1, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p5_g10_pagesize_only",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"PageSize\": 5, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p5_g11_deep_page_groups",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"PageNumber\": 101, \"PageSize\": 100, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "LimitExceeded.PageNumberPagination",
+   "message": "The requested page window exceeds the maximum of 10000 for AssetGroup. Use MaxResults for the first request and NextToken for subsequent requests. See the pagination guide: https://docs.volcengine.com/docs/82379/2318272",
+   "data": {
+    "Documentation": "https://docs.volcengine.com/docs/82379/2318272",
+    "MaxPageWindow": "10000",
+    "PageNumber": "101",
+    "PageSize": "100",
+    "RequestedPageWindow": "10100",
+    "ResourceType": "AssetGroup"
+   }
+  }
+ },
+ {
+  "name": "p5_g12_deep_page_assets",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"PageNumber\": 201, \"PageSize\": 100, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "LimitExceeded.PageNumberPagination",
+   "message": "The requested page window exceeds the maximum of 20000 for Asset. Use MaxResults for the first request and NextToken for subsequent requests. See the pagination guide: https://docs.volcengine.com/docs/82379/2318273",
+   "data": {
+    "Documentation": "https://docs.volcengine.com/docs/82379/2318273",
+    "MaxPageWindow": "20000",
+    "PageNumber": "201",
+    "PageSize": "100",
+    "RequestedPageWindow": "20100",
+    "ResourceType": "Asset"
+   }
+  }
+ },
+ {
+  "name": "p5_g13_nexttoken_with_pagesize",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"NextToken\": \"abc\", \"PageSize\": 10, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.NextToken",
+   "message": "NextToken cannot be used together with PageNumber or PageSize.",
+   "data": null
+  }
+ },
+ {
+  "name": "p5_g14_nexttoken_garbage",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"NextToken\": \"abc\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 400,
+   "official_code": "InvalidParameter.NextToken"
+  }
+ },
+ {
+  "name": "p5_g15_no_paging",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p5_g16_assets_groupids_bogus",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\", \"GroupIds\": [\"group-20990101120000-zzzzz\"]}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p5_g17_assets_groupids_real",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\", \"GroupIds\": [\"group-20261111121214-j48xq\"]}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p5_g18_get_group_real",
+  "action": "GetAssetGroup",
+  "raw_body": "{\"Id\": \"group-20261111121214-j48xq\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p5_g19_pagesize_string",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"PageNumber\": 1, \"PageSize\": \"10\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.PageSize",
+   "message": "The specified parameter PageSize is invalid.",
+   "data": {
+    "__Message.parameter": "PageSize"
+   }
+  }
+ },
+ {
+  "name": "p5_g20_maxresults_float",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"MaxResults\": 1.5, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.MaxResults",
+   "message": "The specified parameter MaxResults is invalid.",
+   "data": {
+    "__Message.parameter": "MaxResults"
+   }
+  }
+ },
+ {
+  "name": "p5_g21_groupids_not_array",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\", \"GroupIds\": \"x\"}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Filter.GroupIds",
+   "message": "The specified parameter Filter.GroupIds is invalid.",
+   "data": {
+    "__Message.parameter": "Filter.GroupIds"
+   }
+  }
+ },
+ {
+  "name": "p5_g22_vvs_missing_callback",
+  "action": "CreateVisualValidateSession",
+  "raw_body": "{\"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.CallbackURL",
+   "message": "The required parameter CallbackURL is missing.",
+   "data": {
+    "__Message.parameter": "CallbackURL"
+   }
+  }
+ },
+ {
+  "name": "p5_g23_vvr_missing_token",
+  "action": "GetVisualValidateResult",
+  "raw_body": "{\"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.BytedToken",
+   "message": "The required parameter BytedToken is missing.",
+   "data": {
+    "__Message.parameter": "BytedToken"
+   }
+  }
+ },
+ {
+  "name": "p5_g24_vvr_bogus_token",
+  "action": "GetVisualValidateResult",
+  "raw_body": "{\"BytedToken\": \"vvs-20990101120000-zzzzz\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 404,
+   "official_code": "NotFound.vvs-20990101120000-zzzzz"
+  }
+ },
+ {
+  "name": "p5_g25_groups_filter_name",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\", \"Name\": \"zzz-no-such\"}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p5_g26_assets_filter_statuses_bad",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\", \"Statuses\": [\"Bogus\"]}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p5_g27_maxresults_and_nexttoken_empty",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"MaxResults\": 5, \"NextToken\": \"\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.NextToken",
+   "message": "NextToken must not be empty.",
+   "data": null
+  }
+ },
+ {
+  "name": "p5_g28_filter_not_object",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": \"x\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Filter",
+   "message": "The specified parameter Filter is invalid.",
+   "data": {
+    "__Message.parameter": "Filter"
+   }
+  }
+ },
+ {
+  "name": "p6_v01_no_filter",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"PageNumber\": 1, \"PageSize\": 10, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.Filter",
+   "message": "The required parameter Filter is missing.",
+   "data": {
+    "__Message.parameter": "Filter"
+   }
+  }
+ },
+ {
+  "name": "p6_v02_no_grouptype",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.Filter.GroupType",
+   "message": "The required parameter Filter.GroupType is missing.",
+   "data": {
+    "__Message.parameter": "Filter.GroupType"
+   }
+  }
+ },
+ {
+  "name": "p6_v03_bad_grouptype",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"BOGUS\"}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.GroupType",
+   "message": "The specified parameter GroupType is invalid.",
+   "data": {
+    "__Message.parameter": "GroupType"
+   }
+  }
+ },
+ {
+  "name": "p6_v04_assets_bad_grouptype_public_ok?",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"BOGUS\"}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Filter.GroupType",
+   "message": "The specified parameter Filter.GroupType is invalid.",
+   "data": {
+    "__Message.parameter": "Filter.GroupType"
+   }
+  }
+ },
+ {
+  "name": "p6_v05_filter_not_object",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": [], \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Filter",
+   "message": "The specified parameter Filter is invalid.",
+   "data": {
+    "__Message.parameter": "Filter"
+   }
+  }
+ },
+ {
+  "name": "p6_v06_pagesize_0",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"PageSize\": 0, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.PageSize",
+   "message": "PageSize must be greater than 0",
+   "data": null
+  }
+ },
+ {
+  "name": "p6_v07_pagesize_101",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"PageSize\": 101, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.PageSize",
+   "message": "PageSize must not exceed 100",
+   "data": null
+  }
+ },
+ {
+  "name": "p6_v08_pagesize_str",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"PageSize\": \"10\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.PageSize",
+   "message": "The specified parameter PageSize is invalid.",
+   "data": {
+    "__Message.parameter": "PageSize"
+   }
+  }
+ },
+ {
+  "name": "p6_v09_pagenumber_0",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"PageNumber\": 0, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.PageNumber",
+   "message": "PageNumber must be greater than 0",
+   "data": null
+  }
+ },
+ {
+  "name": "p6_v10_pagenumber_neg",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"PageNumber\": -1, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.PageNumber",
+   "message": "PageNumber must be greater than 0",
+   "data": null
+  }
+ },
+ {
+  "name": "p6_v11_pagenumber_str",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"PageNumber\": \"1\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.PageNumber",
+   "message": "The specified parameter PageNumber is invalid.",
+   "data": {
+    "__Message.parameter": "PageNumber"
+   }
+  }
+ },
+ {
+  "name": "p6_v12_maxresults_0",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"MaxResults\": 0, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.MaxResults",
+   "message": "MaxResults must be between 1 and 100",
+   "data": null
+  }
+ },
+ {
+  "name": "p6_v13_maxresults_101",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"MaxResults\": 101, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.MaxResults",
+   "message": "MaxResults must be between 1 and 100",
+   "data": null
+  }
+ },
+ {
+  "name": "p6_v14_maxresults_str",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"MaxResults\": \"5\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.MaxResults",
+   "message": "The specified parameter MaxResults is invalid.",
+   "data": {
+    "__Message.parameter": "MaxResults"
+   }
+  }
+ },
+ {
+  "name": "p6_v15_maxresults_with_pagesize",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"MaxResults\": 5, \"PageSize\": 5, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.MaxResults",
+   "message": "MaxResults cannot be used together with PageNumber or PageSize.",
+   "data": null
+  }
+ },
+ {
+  "name": "p6_v16_maxresults_with_pagenumber",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"MaxResults\": 5, \"PageNumber\": 1, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.MaxResults",
+   "message": "MaxResults cannot be used together with PageNumber or PageSize.",
+   "data": null
+  }
+ },
+ {
+  "name": "p6_v17_nexttoken_with_pagenumber",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"NextToken\": \"abc\", \"PageNumber\": 1, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.NextToken",
+   "message": "NextToken cannot be used together with PageNumber or PageSize.",
+   "data": null
+  }
+ },
+ {
+  "name": "p6_v18_nexttoken_empty",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"NextToken\": \"\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.NextToken",
+   "message": "NextToken must not be empty.",
+   "data": null
+  }
+ },
+ {
+  "name": "p6_v19_nexttoken_garbage",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"NextToken\": \"abc\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 400,
+   "official_code": "InvalidParameter.NextToken"
+  }
+ },
+ {
+  "name": "p6_v20_nexttoken_not_string",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"NextToken\": 5, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.NextToken",
+   "message": "The specified parameter NextToken is invalid.",
+   "data": {
+    "__Message.parameter": "NextToken"
+   }
+  }
+ },
+ {
+  "name": "p6_v21_sortby_groups_groupid",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"SortBy\": \"GroupId\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.SortBy",
+   "message": "The specified parameter SortBy is invalid.",
+   "data": {
+    "__Message.parameter": "SortBy"
+   }
+  }
+ },
+ {
+  "name": "p6_v22_sortby_assets_name",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"SortBy\": \"Name\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.SortBy",
+   "message": "The specified parameter SortBy is invalid.",
+   "data": {
+    "__Message.parameter": "SortBy"
+   }
+  }
+ },
+ {
+  "name": "p6_v23_sortby_lower",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"SortBy\": \"createtime\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.SortBy",
+   "message": "The specified parameter SortBy is invalid.",
+   "data": {
+    "__Message.parameter": "SortBy"
+   }
+  }
+ },
+ {
+  "name": "p6_v24_sortorder_lower",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"SortOrder\": \"desc\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.SortOrder",
+   "message": "The specified parameter SortOrder is invalid.",
+   "data": {
+    "__Message.parameter": "SortOrder"
+   }
+  }
+ },
+ {
+  "name": "p6_v25_sortby_empty",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"SortBy\": \"\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p6_v26_groupids_not_array",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\", \"GroupIds\": \"x\"}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Filter.GroupIds",
+   "message": "The specified parameter Filter.GroupIds is invalid.",
+   "data": {
+    "__Message.parameter": "Filter.GroupIds"
+   }
+  }
+ },
+ {
+  "name": "p6_v27_groupids_nonstring",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\", \"GroupIds\": [1]}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Filter.GroupIds",
+   "message": "The specified parameter Filter.GroupIds is invalid.",
+   "data": {
+    "__Message.parameter": "Filter.GroupIds"
+   }
+  }
+ },
+ {
+  "name": "p6_v28_groupids_empty_array",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\", \"GroupIds\": []}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p6_v29_groupids_101",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\", \"GroupIds\": [\"group-20990101120000-00000\", \"group-20990101120000-00001\", \"group-20990101120000-00002\", \"group-20990101120000-00003\", \"group-20990101120000-00004\", \"group-20990101120000-00005\", \"group-20990101120000-00006\", \"group-20990101120000-00007\", \"group-20990101120000-00008\", \"group-20990101120000-00009\", \"group-20990101120000-00010\", \"group-20990101120000-00011\", \"group-20990101120000-00012\", \"group-20990101120000-00013\", \"group-20990101120000-00014\", \"group-20990101120000-00015\", \"group-20990101120000-00016\", \"group-20990101120000-00017\", \"group-20990101120000-00018\", \"group-20990101120000-00019\", \"group-20990101120000-00020\", \"group-20990101120000-00021\", \"group-20990101120000-00022\", \"group-20990101120000-00023\", \"group-20990101120000-00024\", \"group-20990101120000-00025\", \"group-20990101120000-00026\", \"group-20990101120000-00027\", \"group-20990101120000-00028\", \"group-20990101120000-00029\", \"group-20990101120000-00030\", \"group-20990101120000-00031\", \"group-20990101120000-00032\", \"group-20990101120000-00033\", \"group-20990101120000-00034\", \"group-20990101120000-00035\", \"group-20990101120000-00036\", \"group-20990101120000-00037\", \"group-20990101120000-00038\", \"group-20990101120000-00039\", \"group-20990101120000-00040\", \"group-20990101120000-00041\", \"group-20990101120000-00042\", \"group-20990101120000-00043\", \"group-20990101120000-00044\", \"group-20990101120000-00045\", \"group-20990101120000-00046\", \"group-20990101120000-00047\", \"group-20990101120000-00048\", \"group-20990101120000-00049\", \"group-20990101120000-00050\", \"group-20990101120000-00051\", \"group-20990101120000-00052\", \"group-20990101120000-00053\", \"group-20990101120000-00054\", \"group-20990101120000-00055\", \"group-20990101120000-00056\", \"group-20990101120000-00057\", \"group-20990101120000-00058\", \"group-20990101120000-00059\", \"group-20990101120000-00060\", \"group-20990101120000-00061\", \"group-20990101120000-00062\", \"group-20990101120000-00063\", \"group-20990101120000-00064\", \"group-20990101120000-00065\", \"group-20990101120000-00066\", \"group-20990101120000-00067\", \"group-20990101120000-00068\", \"group-20990101120000-00069\", \"group-20990101120000-00070\", \"group-20990101120000-00071\", \"group-20990101120000-00072\", \"group-20990101120000-00073\", \"group-20990101120000-00074\", \"group-20990101120000-00075\", \"group-20990101120000-00076\", \"group-20990101120000-00077\", \"group-20990101120000-00078\", \"group-20990101120000-00079\", \"group-20990101120000-00080\", \"group-20990101120000-00081\", \"group-20990101120000-00082\", \"group-20990101120000-00083\", \"group-20990101120000-00084\", \"group-20990101120000-00085\", \"group-20990101120000-00086\", \"group-20990101120000-00087\", \"group-20990101120000-00088\", \"group-20990101120000-00089\", \"group-20990101120000-00090\", \"group-20990101120000-00091\", \"group-20990101120000-00092\", \"group-20990101120000-00093\", \"group-20990101120000-00094\", \"group-20990101120000-00095\", \"group-20990101120000-00096\", \"group-20990101120000-00097\", \"group-20990101120000-00098\", \"group-20990101120000-00099\", \"group-20990101120000-00100\"]}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p6_v30_groupids_1001",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\", \"GroupIds\": [\"group-20990101120000-00000\", \"group-20990101120000-00001\", \"group-20990101120000-00002\", \"group-20990101120000-00003\", \"group-20990101120000-00004\", \"group-20990101120000-00005\", \"group-20990101120000-00006\", \"group-20990101120000-00007\", \"group-20990101120000-00008\", \"group-20990101120000-00009\", \"group-20990101120000-00010\", \"group-20990101120000-00011\", \"group-20990101120000-00012\", \"group-20990101120000-00013\", \"group-20990101120000-00014\", \"group-20990101120000-00015\", \"group-20990101120000-00016\", \"group-20990101120000-00017\", \"group-20990101120000-00018\", \"group-20990101120000-00019\", \"group-20990101120000-00020\", \"group-20990101120000-00021\", \"group-20990101120000-00022\", \"group-20990101120000-00023\", \"group-20990101120000-00024\", \"group-20990101120000-00025\", \"group-20990101120000-00026\", \"group-20990101120000-00027\", \"group-20990101120000-00028\", \"group-20990101120000-00029\", \"group-20990101120000-00030\", \"group-20990101120000-00031\", \"group-20990101120000-00032\", \"group-20990101120000-00033\", \"group-20990101120000-00034\", \"group-20990101120000-00035\", \"group-20990101120000-00036\", \"group-20990101120000-00037\", \"group-20990101120000-00038\", \"group-20990101120000-00039\", \"group-20990101120000-00040\", \"group-20990101120000-00041\", \"group-20990101120000-00042\", \"group-20990101120000-00043\", \"group-20990101120000-00044\", \"group-20990101120000-00045\", \"group-20990101120000-00046\", \"group-20990101120000-00047\", \"group-20990101120000-00048\", \"group-20990101120000-00049\", \"group-20990101120000-00050\", \"group-20990101120000-00051\", \"group-20990101120000-00052\", \"group-20990101120000-00053\", \"group-20990101120000-00054\", \"group-20990101120000-00055\", \"group-20990101120000-00056\", \"group-20990101120000-00057\", \"group-20990101120000-00058\", \"group-20990101120000-00059\", \"group-20990101120000-00060\", \"group-20990101120000-00061\", \"group-20990101120000-00062\", \"group-20990101120000-00063\", \"group-20990101120000-00064\", \"group-20990101120000-00065\", \"group-20990101120000-00066\", \"group-20990101120000-00067\", \"group-20990101120000-00068\", \"group-20990101120000-00069\", \"group-20990101120000-00070\", \"group-20990101120000-00071\", \"group-20990101120000-00072\", \"group-20990101120000-00073\", \"group-20990101120000-00074\", \"group-20990101120000-00075\", \"group-20990101120000-00076\", \"group-20990101120000-00077\", \"group-20990101120000-00078\", \"group-20990101120000-00079\", \"group-20990101120000-00080\", \"group-20990101120000-00081\", \"group-20990101120000-00082\", \"group-20990101120000-00083\", \"group-20990101120000-00084\", \"group-20990101120000-00085\", \"group-20990101120000-00086\", \"group-20990101120000-00087\", \"group-20990101120000-00088\", \"group-20990101120000-00089\", \"group-20990101120000-00090\", \"group-20990101120000-00091\", \"group-20990101120000-00092\", \"group-20990101120000-00093\", \"group-20990101120000-00094\", \"group-20990101120000-00095\", \"group-20990101120000-00096\", \"group-20990101120000-00097\", \"group-20990101120000-00098\", \"group-20990101120000-00099\", \"group-20990101120000-00100\", \"group-20990101120000-00101\", \"group-20990101120000-00102\", \"group-20990101120000-00103\", \"group-20990101120000-00104\", \"group-20990101120000-00105\", \"group-20990101120000-00106\", \"group-20990101120000-00107\", \"group-20990101120000-00108\", \"group-20990101120000-00109\", \"group-20990101120000-00110\", \"group-20990101120000-00111\", \"group-20990101120000-00112\", \"group-20990101120000-00113\", \"group-20990101120000-00114\", \"group-20990101120000-00115\", \"group-20990101120000-00116\", \"group-20990101120000-00117\", \"group-20990101120000-00118\", \"group-20990101120000-00119\", \"group-20990101120000-00120\", \"group-20990101120000-00121\", \"group-20990101120000-00122\", \"group-20990101120000-00123\", \"group-20990101120000-00124\", \"group-20990101120000-00125\", \"group-20990101120000-00126\", \"group-20990101120000-00127\", \"group-20990101120000-00128\", \"group-20990101120000-00129\", \"group-20990101120000-00130\", \"group-20990101120000-00131\", \"group-20990101120000-00132\", \"group-20990101120000-00133\", \"group-20990101120000-00134\", \"group-20990101120000-00135\", \"group-20990101120000-00136\", \"group-20990101120000-00137\", \"group-20990101120000-00138\", \"group-20990101120000-00139\", \"group-20990101120000-00140\", \"group-20990101120000-00141\", \"group-20990101120000-00142\", \"group-20990101120000-00143\", \"group-20990101120000-00144\", \"group-20990101120000-00145\", \"group-20990101120000-00146\", \"group-20990101120000-00147\", \"group-20990101120000-00148\", \"group-20990101120000-00149\", \"group-20990101120000-00150\", \"group-20990101120000-00151\", \"group-20990101120000-00152\", \"group-20990101120000-00153\", \"group-20990101120000-00154\", \"group-20990101120000-00155\", \"group-20990101120000-00156\", \"group-20990101120000-00157\", \"group-20990101120000-00158\", \"group-20990101120000-00159\", \"group-20990101120000-00160\", \"group-20990101120000-00161\", \"group-20990101120000-00162\", \"group-20990101120000-00163\", \"group-20990101120000-00164\", \"group-20990101120000-00165\", \"group-20990101120000-00166\", \"group-20990101120000-00167\", \"group-20990101120000-00168\", \"group-20990101120000-00169\", \"group-20990101120000-00170\", \"group-20990101120000-00171\", \"group-20990101120000-00172\", \"group-20990101120000-00173\", \"group-20990101120000-00174\", \"group-20990101120000-00175\", \"group-20990101120000-00176\", \"group-20990101120000-00177\", \"group-20990101120000-00178\", \"group-20990101120000-00179\", \"group-20990101120000-00180\", \"group-20990101120000-00181\", \"group-20990101120000-00182\", \"group-20990101120000-00183\", \"group-20990101120000-00184\", \"group-20990101120000-00185\", \"group-20990101120000-00186\", \"group-20990101120000-00187\", \"group-20990101120000-00188\", \"group-20990101120000-00189\", \"group-20990101120000-00190\", \"group-20990101120000-00191\", \"group-20990101120000-00192\", \"group-20990101120000-00193\", \"group-20990101120000-00194\", \"group-20990101120000-00195\", \"group-20990101120000-00196\", \"group-20990101120000-00197\", \"group-20990101120000-00198\", \"group-20990101120000-00199\", \"group-20990101120000-00200\", \"group-20990101120000-00201\", \"group-20990101120000-00202\", \"group-20990101120000-00203\", \"group-20990101120000-00204\", \"group-20990101120000-00205\", \"group-20990101120000-00206\", \"group-20990101120000-00207\", \"group-20990101120000-00208\", \"group-20990101120000-00209\", \"group-20990101120000-00210\", \"group-20990101120000-00211\", \"group-20990101120000-00212\", \"group-20990101120000-00213\", \"group-20990101120000-00214\", \"group-20990101120000-00215\", \"group-20990101120000-00216\", \"group-20990101120000-00217\", \"group-20990101120000-00218\", \"group-20990101120000-00219\", \"group-20990101120000-00220\", \"group-20990101120000-00221\", \"group-20990101120000-00222\", \"group-20990101120000-00223\", \"group-20990101120000-00224\", \"group-20990101120000-00225\", \"group-20990101120000-00226\", \"group-20990101120000-00227\", \"group-20990101120000-00228\", \"group-20990101120000-00229\", \"group-20990101120000-00230\", \"group-20990101120000-00231\", \"group-20990101120000-00232\", \"group-20990101120000-00233\", \"group-20990101120000-00234\", \"group-20990101120000-00235\", \"group-20990101120000-00236\", \"group-20990101120000-00237\", \"group-20990101120000-00238\", \"group-20990101120000-00239\", \"group-20990101120000-00240\", \"group-20990101120000-00241\", \"group-20990101120000-00242\", \"group-20990101120000-00243\", \"group-20990101120000-00244\", \"group-20990101120000-00245\", \"group-20990101120000-00246\", \"group-20990101120000-00247\", \"group-20990101120000-00248\", \"group-20990101120000-00249\", \"group-20990101120000-00250\", \"group-20990101120000-00251\", \"group-20990101120000-00252\", \"group-20990101120000-00253\", \"group-20990101120000-00254\", \"group-20990101120000-00255\", \"group-20990101120000-00256\", \"group-20990101120000-00257\", \"group-20990101120000-00258\", \"group-20990101120000-00259\", \"group-20990101120000-00260\", \"group-20990101120000-00261\", \"group-20990101120000-00262\", \"group-20990101120000-00263\", \"group-20990101120000-00264\", \"group-20990101120000-00265\", \"group-20990101120000-00266\", \"group-20990101120000-00267\", \"group-20990101120000-00268\", \"group-20990101120000-00269\", \"group-20990101120000-00270\", \"group-20990101120000-00271\", \"group-20990101120000-00272\", \"group-20990101120000-00273\", \"group-20990101120000-00274\", \"group-20990101120000-00275\", \"group-20990101120000-00276\", \"group-20990101120000-00277\", \"group-20990101120000-00278\", \"group-20990101120000-00279\", \"group-20990101120000-00280\", \"group-20990101120000-00281\", \"group-20990101120000-00282\", \"group-20990101120000-00283\", \"group-20990101120000-00284\", \"group-20990101120000-00285\", \"group-20990101120000-00286\", \"group-20990101120000-00287\", \"group-20990101120000-00288\", \"group-20990101120000-00289\", \"group-20990101120000-00290\", \"group-20990101120000-00291\", \"group-20990101120000-00292\", \"group-20990101120000-00293\", \"group-20990101120000-00294\", \"group-20990101120000-00295\", \"group-20990101120000-00296\", \"group-20990101120000-00297\", \"group-20990101120000-00298\", \"group-20990101120000-00299\", \"group-20990101120000-00300\", \"group-20990101120000-00301\", \"group-20990101120000-00302\", \"group-20990101120000-00303\", \"group-20990101120000-00304\", \"group-20990101120000-00305\", \"group-20990101120000-00306\", \"group-20990101120000-00307\", \"group-20990101120000-00308\", \"group-20990101120000-00309\", \"group-20990101120000-00310\", \"group-20990101120000-00311\", \"group-20990101120000-00312\", \"group-20990101120000-00313\", \"group-20990101120000-00314\", \"group-20990101120000-00315\", \"group-20990101120000-00316\", \"group-20990101120000-00317\", \"group-20990101120000-00318\", \"group-20990101120000-00319\", \"group-20990101120000-00320\", \"group-20990101120000-00321\", \"group-20990101120000-00322\", \"group-20990101120000-00323\", \"group-20990101120000-00324\", \"group-20990101120000-00325\", \"group-20990101120000-00326\", \"group-20990101120000-00327\", \"group-20990101120000-00328\", \"group-20990101120000-00329\", \"group-20990101120000-00330\", \"group-20990101120000-00331\", \"group-20990101120000-00332\", \"group-20990101120000-00333\", \"group-20990101120000-00334\", \"group-20990101120000-00335\", \"group-20990101120000-00336\", \"group-20990101120000-00337\", \"group-20990101120000-00338\", \"group-20990101120000-00339\", \"group-20990101120000-00340\", \"group-20990101120000-00341\", \"group-20990101120000-00342\", \"group-20990101120000-00343\", \"group-20990101120000-00344\", \"group-20990101120000-00345\", \"group-20990101120000-00346\", \"group-20990101120000-00347\", \"group-20990101120000-00348\", \"group-20990101120000-00349\", \"group-20990101120000-00350\", \"group-20990101120000-00351\", \"group-20990101120000-00352\", \"group-20990101120000-00353\", \"group-20990101120000-00354\", \"group-20990101120000-00355\", \"group-20990101120000-00356\", \"group-20990101120000-00357\", \"group-20990101120000-00358\", \"group-20990101120000-00359\", \"group-20990101120000-00360\", \"group-20990101120000-00361\", \"group-20990101120000-00362\", \"group-20990101120000-00363\", \"group-20990101120000-00364\", \"group-20990101120000-00365\", \"group-20990101120000-00366\", \"group-20990101120000-00367\", \"group-20990101120000-00368\", \"group-20990101120000-00369\", \"group-20990101120000-00370\", \"group-20990101120000-00371\", \"group-20990101120000-00372\", \"group-20990101120000-00373\", \"group-20990101120000-00374\", \"group-20990101120000-00375\", \"group-20990101120000-00376\", \"group-20990101120000-00377\", \"group-20990101120000-00378\", \"group-20990101120000-00379\", \"group-20990101120000-00380\", \"group-20990101120000-00381\", \"group-20990101120000-00382\", \"group-20990101120000-00383\", \"group-20990101120000-00384\", \"group-20990101120000-00385\", \"group-20990101120000-00386\", \"group-20990101120000-00387\", \"group-20990101120000-00388\", \"group-20990101120000-00389\", \"group-20990101120000-00390\", \"group-20990101120000-00391\", \"group-20990101120000-00392\", \"group-20990101120000-00393\", \"group-20990101120000-00394\", \"group-20990101120000-00395\", \"group-20990101120000-00396\", \"group-20990101120000-00397\", \"group-20990101120000-00398\", \"group-20990101120000-00399\", \"group-20990101120000-00400\", \"group-20990101120000-00401\", \"group-20990101120000-00402\", \"group-20990101120000-00403\", \"group-20990101120000-00404\", \"group-20990101120000-00405\", \"group-20990101120000-00406\", \"group-20990101120000-00407\", \"group-20990101120000-00408\", \"group-20990101120000-00409\", \"group-20990101120000-00410\", \"group-20990101120000-00411\", \"group-20990101120000-00412\", \"group-20990101120000-00413\", \"group-20990101120000-00414\", \"group-20990101120000-00415\", \"group-20990101120000-00416\", \"group-20990101120000-00417\", \"group-20990101120000-00418\", \"group-20990101120000-00419\", \"group-20990101120000-00420\", \"group-20990101120000-00421\", \"group-20990101120000-00422\", \"group-20990101120000-00423\", \"group-20990101120000-00424\", \"group-20990101120000-00425\", \"group-20990101120000-00426\", \"group-20990101120000-00427\", \"group-20990101120000-00428\", \"group-20990101120000-00429\", \"group-20990101120000-00430\", \"group-20990101120000-00431\", \"group-20990101120000-00432\", \"group-20990101120000-00433\", \"group-20990101120000-00434\", \"group-20990101120000-00435\", \"group-20990101120000-00436\", \"group-20990101120000-00437\", \"group-20990101120000-00438\", \"group-20990101120000-00439\", \"group-20990101120000-00440\", \"group-20990101120000-00441\", \"group-20990101120000-00442\", \"group-20990101120000-00443\", \"group-20990101120000-00444\", \"group-20990101120000-00445\", \"group-20990101120000-00446\", \"group-20990101120000-00447\", \"group-20990101120000-00448\", \"group-20990101120000-00449\", \"group-20990101120000-00450\", \"group-20990101120000-00451\", \"group-20990101120000-00452\", \"group-20990101120000-00453\", \"group-20990101120000-00454\", \"group-20990101120000-00455\", \"group-20990101120000-00456\", \"group-20990101120000-00457\", \"group-20990101120000-00458\", \"group-20990101120000-00459\", \"group-20990101120000-00460\", \"group-20990101120000-00461\", \"group-20990101120000-00462\", \"group-20990101120000-00463\", \"group-20990101120000-00464\", \"group-20990101120000-00465\", \"group-20990101120000-00466\", \"group-20990101120000-00467\", \"group-20990101120000-00468\", \"group-20990101120000-00469\", \"group-20990101120000-00470\", \"group-20990101120000-00471\", \"group-20990101120000-00472\", \"group-20990101120000-00473\", \"group-20990101120000-00474\", \"group-20990101120000-00475\", \"group-20990101120000-00476\", \"group-20990101120000-00477\", \"group-20990101120000-00478\", \"group-20990101120000-00479\", \"group-20990101120000-00480\", \"group-20990101120000-00481\", \"group-20990101120000-00482\", \"group-20990101120000-00483\", \"group-20990101120000-00484\", \"group-20990101120000-00485\", \"group-20990101120000-00486\", \"group-20990101120000-00487\", \"group-20990101120000-00488\", \"group-20990101120000-00489\", \"group-20990101120000-00490\", \"group-20990101120000-00491\", \"group-20990101120000-00492\", \"group-20990101120000-00493\", \"group-20990101120000-00494\", \"group-20990101120000-00495\", \"group-20990101120000-00496\", \"group-20990101120000-00497\", \"group-20990101120000-00498\", \"group-20990101120000-00499\", \"group-20990101120000-00500\", \"group-20990101120000-00501\", \"group-20990101120000-00502\", \"group-20990101120000-00503\", \"group-20990101120000-00504\", \"group-20990101120000-00505\", \"group-20990101120000-00506\", \"group-20990101120000-00507\", \"group-20990101120000-00508\", \"group-20990101120000-00509\", \"group-20990101120000-00510\", \"group-20990101120000-00511\", \"group-20990101120000-00512\", \"group-20990101120000-00513\", \"group-20990101120000-00514\", \"group-20990101120000-00515\", \"group-20990101120000-00516\", \"group-20990101120000-00517\", \"group-20990101120000-00518\", \"group-20990101120000-00519\", \"group-20990101120000-00520\", \"group-20990101120000-00521\", \"group-20990101120000-00522\", \"group-20990101120000-00523\", \"group-20990101120000-00524\", \"group-20990101120000-00525\", \"group-20990101120000-00526\", \"group-20990101120000-00527\", \"group-20990101120000-00528\", \"group-20990101120000-00529\", \"group-20990101120000-00530\", \"group-20990101120000-00531\", \"group-20990101120000-00532\", \"group-20990101120000-00533\", \"group-20990101120000-00534\", \"group-20990101120000-00535\", \"group-20990101120000-00536\", \"group-20990101120000-00537\", \"group-20990101120000-00538\", \"group-20990101120000-00539\", \"group-20990101120000-00540\", \"group-20990101120000-00541\", \"group-20990101120000-00542\", \"group-20990101120000-00543\", \"group-20990101120000-00544\", \"group-20990101120000-00545\", \"group-20990101120000-00546\", \"group-20990101120000-00547\", \"group-20990101120000-00548\", \"group-20990101120000-00549\", \"group-20990101120000-00550\", \"group-20990101120000-00551\", \"group-20990101120000-00552\", \"group-20990101120000-00553\", \"group-20990101120000-00554\", \"group-20990101120000-00555\", \"group-20990101120000-00556\", \"group-20990101120000-00557\", \"group-20990101120000-00558\", \"group-20990101120000-00559\", \"group-20990101120000-00560\", \"group-20990101120000-00561\", \"group-20990101120000-00562\", \"group-20990101120000-00563\", \"group-20990101120000-00564\", \"group-20990101120000-00565\", \"group-20990101120000-00566\", \"group-20990101120000-00567\", \"group-20990101120000-00568\", \"group-20990101120000-00569\", \"group-20990101120000-00570\", \"group-20990101120000-00571\", \"group-20990101120000-00572\", \"group-20990101120000-00573\", \"group-20990101120000-00574\", \"group-20990101120000-00575\", \"group-20990101120000-00576\", \"group-20990101120000-00577\", \"group-20990101120000-00578\", \"group-20990101120000-00579\", \"group-20990101120000-00580\", \"group-20990101120000-00581\", \"group-20990101120000-00582\", \"group-20990101120000-00583\", \"group-20990101120000-00584\", \"group-20990101120000-00585\", \"group-20990101120000-00586\", \"group-20990101120000-00587\", \"group-20990101120000-00588\", \"group-20990101120000-00589\", \"group-20990101120000-00590\", \"group-20990101120000-00591\", \"group-20990101120000-00592\", \"group-20990101120000-00593\", \"group-20990101120000-00594\", \"group-20990101120000-00595\", \"group-20990101120000-00596\", \"group-20990101120000-00597\", \"group-20990101120000-00598\", \"group-20990101120000-00599\", \"group-20990101120000-00600\", \"group-20990101120000-00601\", \"group-20990101120000-00602\", \"group-20990101120000-00603\", \"group-20990101120000-00604\", \"group-20990101120000-00605\", \"group-20990101120000-00606\", \"group-20990101120000-00607\", \"group-20990101120000-00608\", \"group-20990101120000-00609\", \"group-20990101120000-00610\", \"group-20990101120000-00611\", \"group-20990101120000-00612\", \"group-20990101120000-00613\", \"group-20990101120000-00614\", \"group-20990101120000-00615\", \"group-20990101120000-00616\", \"group-20990101120000-00617\", \"group-20990101120000-00618\", \"group-20990101120000-00619\", \"group-20990101120000-00620\", \"group-20990101120000-00621\", \"group-20990101120000-00622\", \"group-20990101120000-00623\", \"group-20990101120000-00624\", \"group-20990101120000-00625\", \"group-20990101120000-00626\", \"group-20990101120000-00627\", \"group-20990101120000-00628\", \"group-20990101120000-00629\", \"group-20990101120000-00630\", \"group-20990101120000-00631\", \"group-20990101120000-00632\", \"group-20990101120000-00633\", \"group-20990101120000-00634\", \"group-20990101120000-00635\", \"group-20990101120000-00636\", \"group-20990101120000-00637\", \"group-20990101120000-00638\", \"group-20990101120000-00639\", \"group-20990101120000-00640\", \"group-20990101120000-00641\", \"group-20990101120000-00642\", \"group-20990101120000-00643\", \"group-20990101120000-00644\", \"group-20990101120000-00645\", \"group-20990101120000-00646\", \"group-20990101120000-00647\", \"group-20990101120000-00648\", \"group-20990101120000-00649\", \"group-20990101120000-00650\", \"group-20990101120000-00651\", \"group-20990101120000-00652\", \"group-20990101120000-00653\", \"group-20990101120000-00654\", \"group-20990101120000-00655\", \"group-20990101120000-00656\", \"group-20990101120000-00657\", \"group-20990101120000-00658\", \"group-20990101120000-00659\", \"group-20990101120000-00660\", \"group-20990101120000-00661\", \"group-20990101120000-00662\", \"group-20990101120000-00663\", \"group-20990101120000-00664\", \"group-20990101120000-00665\", \"group-20990101120000-00666\", \"group-20990101120000-00667\", \"group-20990101120000-00668\", \"group-20990101120000-00669\", \"group-20990101120000-00670\", \"group-20990101120000-00671\", \"group-20990101120000-00672\", \"group-20990101120000-00673\", \"group-20990101120000-00674\", \"group-20990101120000-00675\", \"group-20990101120000-00676\", \"group-20990101120000-00677\", \"group-20990101120000-00678\", \"group-20990101120000-00679\", \"group-20990101120000-00680\", \"group-20990101120000-00681\", \"group-20990101120000-00682\", \"group-20990101120000-00683\", \"group-20990101120000-00684\", \"group-20990101120000-00685\", \"group-20990101120000-00686\", \"group-20990101120000-00687\", \"group-20990101120000-00688\", \"group-20990101120000-00689\", \"group-20990101120000-00690\", \"group-20990101120000-00691\", \"group-20990101120000-00692\", \"group-20990101120000-00693\", \"group-20990101120000-00694\", \"group-20990101120000-00695\", \"group-20990101120000-00696\", \"group-20990101120000-00697\", \"group-20990101120000-00698\", \"group-20990101120000-00699\", \"group-20990101120000-00700\", \"group-20990101120000-00701\", \"group-20990101120000-00702\", \"group-20990101120000-00703\", \"group-20990101120000-00704\", \"group-20990101120000-00705\", \"group-20990101120000-00706\", \"group-20990101120000-00707\", \"group-20990101120000-00708\", \"group-20990101120000-00709\", \"group-20990101120000-00710\", \"group-20990101120000-00711\", \"group-20990101120000-00712\", \"group-20990101120000-00713\", \"group-20990101120000-00714\", \"group-20990101120000-00715\", \"group-20990101120000-00716\", \"group-20990101120000-00717\", \"group-20990101120000-00718\", \"group-20990101120000-00719\", \"group-20990101120000-00720\", \"group-20990101120000-00721\", \"group-20990101120000-00722\", \"group-20990101120000-00723\", \"group-20990101120000-00724\", \"group-20990101120000-00725\", \"group-20990101120000-00726\", \"group-20990101120000-00727\", \"group-20990101120000-00728\", \"group-20990101120000-00729\", \"group-20990101120000-00730\", \"group-20990101120000-00731\", \"group-20990101120000-00732\", \"group-20990101120000-00733\", \"group-20990101120000-00734\", \"group-20990101120000-00735\", \"group-20990101120000-00736\", \"group-20990101120000-00737\", \"group-20990101120000-00738\", \"group-20990101120000-00739\", \"group-20990101120000-00740\", \"group-20990101120000-00741\", \"group-20990101120000-00742\", \"group-20990101120000-00743\", \"group-20990101120000-00744\", \"group-20990101120000-00745\", \"group-20990101120000-00746\", \"group-20990101120000-00747\", \"group-20990101120000-00748\", \"group-20990101120000-00749\", \"group-20990101120000-00750\", \"group-20990101120000-00751\", \"group-20990101120000-00752\", \"group-20990101120000-00753\", \"group-20990101120000-00754\", \"group-20990101120000-00755\", \"group-20990101120000-00756\", \"group-20990101120000-00757\", \"group-20990101120000-00758\", \"group-20990101120000-00759\", \"group-20990101120000-00760\", \"group-20990101120000-00761\", \"group-20990101120000-00762\", \"group-20990101120000-00763\", \"group-20990101120000-00764\", \"group-20990101120000-00765\", \"group-20990101120000-00766\", \"group-20990101120000-00767\", \"group-20990101120000-00768\", \"group-20990101120000-00769\", \"group-20990101120000-00770\", \"group-20990101120000-00771\", \"group-20990101120000-00772\", \"group-20990101120000-00773\", \"group-20990101120000-00774\", \"group-20990101120000-00775\", \"group-20990101120000-00776\", \"group-20990101120000-00777\", \"group-20990101120000-00778\", \"group-20990101120000-00779\", \"group-20990101120000-00780\", \"group-20990101120000-00781\", \"group-20990101120000-00782\", \"group-20990101120000-00783\", \"group-20990101120000-00784\", \"group-20990101120000-00785\", \"group-20990101120000-00786\", \"group-20990101120000-00787\", \"group-20990101120000-00788\", \"group-20990101120000-00789\", \"group-20990101120000-00790\", \"group-20990101120000-00791\", \"group-20990101120000-00792\", \"group-20990101120000-00793\", \"group-20990101120000-00794\", \"group-20990101120000-00795\", \"group-20990101120000-00796\", \"group-20990101120000-00797\", \"group-20990101120000-00798\", \"group-20990101120000-00799\", \"group-20990101120000-00800\", \"group-20990101120000-00801\", \"group-20990101120000-00802\", \"group-20990101120000-00803\", \"group-20990101120000-00804\", \"group-20990101120000-00805\", \"group-20990101120000-00806\", \"group-20990101120000-00807\", \"group-20990101120000-00808\", \"group-20990101120000-00809\", \"group-20990101120000-00810\", \"group-20990101120000-00811\", \"group-20990101120000-00812\", \"group-20990101120000-00813\", \"group-20990101120000-00814\", \"group-20990101120000-00815\", \"group-20990101120000-00816\", \"group-20990101120000-00817\", \"group-20990101120000-00818\", \"group-20990101120000-00819\", \"group-20990101120000-00820\", \"group-20990101120000-00821\", \"group-20990101120000-00822\", \"group-20990101120000-00823\", \"group-20990101120000-00824\", \"group-20990101120000-00825\", \"group-20990101120000-00826\", \"group-20990101120000-00827\", \"group-20990101120000-00828\", \"group-20990101120000-00829\", \"group-20990101120000-00830\", \"group-20990101120000-00831\", \"group-20990101120000-00832\", \"group-20990101120000-00833\", \"group-20990101120000-00834\", \"group-20990101120000-00835\", \"group-20990101120000-00836\", \"group-20990101120000-00837\", \"group-20990101120000-00838\", \"group-20990101120000-00839\", \"group-20990101120000-00840\", \"group-20990101120000-00841\", \"group-20990101120000-00842\", \"group-20990101120000-00843\", \"group-20990101120000-00844\", \"group-20990101120000-00845\", \"group-20990101120000-00846\", \"group-20990101120000-00847\", \"group-20990101120000-00848\", \"group-20990101120000-00849\", \"group-20990101120000-00850\", \"group-20990101120000-00851\", \"group-20990101120000-00852\", \"group-20990101120000-00853\", \"group-20990101120000-00854\", \"group-20990101120000-00855\", \"group-20990101120000-00856\", \"group-20990101120000-00857\", \"group-20990101120000-00858\", \"group-20990101120000-00859\", \"group-20990101120000-00860\", \"group-20990101120000-00861\", \"group-20990101120000-00862\", \"group-20990101120000-00863\", \"group-20990101120000-00864\", \"group-20990101120000-00865\", \"group-20990101120000-00866\", \"group-20990101120000-00867\", \"group-20990101120000-00868\", \"group-20990101120000-00869\", \"group-20990101120000-00870\", \"group-20990101120000-00871\", \"group-20990101120000-00872\", \"group-20990101120000-00873\", \"group-20990101120000-00874\", \"group-20990101120000-00875\", \"group-20990101120000-00876\", \"group-20990101120000-00877\", \"group-20990101120000-00878\", \"group-20990101120000-00879\", \"group-20990101120000-00880\", \"group-20990101120000-00881\", \"group-20990101120000-00882\", \"group-20990101120000-00883\", \"group-20990101120000-00884\", \"group-20990101120000-00885\", \"group-20990101120000-00886\", \"group-20990101120000-00887\", \"group-20990101120000-00888\", \"group-20990101120000-00889\", \"group-20990101120000-00890\", \"group-20990101120000-00891\", \"group-20990101120000-00892\", \"group-20990101120000-00893\", \"group-20990101120000-00894\", \"group-20990101120000-00895\", \"group-20990101120000-00896\", \"group-20990101120000-00897\", \"group-20990101120000-00898\", \"group-20990101120000-00899\", \"group-20990101120000-00900\", \"group-20990101120000-00901\", \"group-20990101120000-00902\", \"group-20990101120000-00903\", \"group-20990101120000-00904\", \"group-20990101120000-00905\", \"group-20990101120000-00906\", \"group-20990101120000-00907\", \"group-20990101120000-00908\", \"group-20990101120000-00909\", \"group-20990101120000-00910\", \"group-20990101120000-00911\", \"group-20990101120000-00912\", \"group-20990101120000-00913\", \"group-20990101120000-00914\", \"group-20990101120000-00915\", \"group-20990101120000-00916\", \"group-20990101120000-00917\", \"group-20990101120000-00918\", \"group-20990101120000-00919\", \"group-20990101120000-00920\", \"group-20990101120000-00921\", \"group-20990101120000-00922\", \"group-20990101120000-00923\", \"group-20990101120000-00924\", \"group-20990101120000-00925\", \"group-20990101120000-00926\", \"group-20990101120000-00927\", \"group-20990101120000-00928\", \"group-20990101120000-00929\", \"group-20990101120000-00930\", \"group-20990101120000-00931\", \"group-20990101120000-00932\", \"group-20990101120000-00933\", \"group-20990101120000-00934\", \"group-20990101120000-00935\", \"group-20990101120000-00936\", \"group-20990101120000-00937\", \"group-20990101120000-00938\", \"group-20990101120000-00939\", \"group-20990101120000-00940\", \"group-20990101120000-00941\", \"group-20990101120000-00942\", \"group-20990101120000-00943\", \"group-20990101120000-00944\", \"group-20990101120000-00945\", \"group-20990101120000-00946\", \"group-20990101120000-00947\", \"group-20990101120000-00948\", \"group-20990101120000-00949\", \"group-20990101120000-00950\", \"group-20990101120000-00951\", \"group-20990101120000-00952\", \"group-20990101120000-00953\", \"group-20990101120000-00954\", \"group-20990101120000-00955\", \"group-20990101120000-00956\", \"group-20990101120000-00957\", \"group-20990101120000-00958\", \"group-20990101120000-00959\", \"group-20990101120000-00960\", \"group-20990101120000-00961\", \"group-20990101120000-00962\", \"group-20990101120000-00963\", \"group-20990101120000-00964\", \"group-20990101120000-00965\", \"group-20990101120000-00966\", \"group-20990101120000-00967\", \"group-20990101120000-00968\", \"group-20990101120000-00969\", \"group-20990101120000-00970\", \"group-20990101120000-00971\", \"group-20990101120000-00972\", \"group-20990101120000-00973\", \"group-20990101120000-00974\", \"group-20990101120000-00975\", \"group-20990101120000-00976\", \"group-20990101120000-00977\", \"group-20990101120000-00978\", \"group-20990101120000-00979\", \"group-20990101120000-00980\", \"group-20990101120000-00981\", \"group-20990101120000-00982\", \"group-20990101120000-00983\", \"group-20990101120000-00984\", \"group-20990101120000-00985\", \"group-20990101120000-00986\", \"group-20990101120000-00987\", \"group-20990101120000-00988\", \"group-20990101120000-00989\", \"group-20990101120000-00990\", \"group-20990101120000-00991\", \"group-20990101120000-00992\", \"group-20990101120000-00993\", \"group-20990101120000-00994\", \"group-20990101120000-00995\", \"group-20990101120000-00996\", \"group-20990101120000-00997\", \"group-20990101120000-00998\", \"group-20990101120000-00999\", \"group-20990101120000-01000\"]}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p6_v31_name_65",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\", \"Name\": \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p6_v32_statuses_not_array",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\", \"Statuses\": \"Active\"}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Filter.Statuses",
+   "message": "The specified parameter Filter.Statuses is invalid.",
+   "data": {
+    "__Message.parameter": "Filter.Statuses"
+   }
+  }
+ },
+ {
+  "name": "p6_v33_deep_groups",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"PageNumber\": 101, \"PageSize\": 100, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "LimitExceeded.PageNumberPagination",
+   "message": "The requested page window exceeds the maximum of 10000 for AssetGroup. Use MaxResults for the first request and NextToken for subsequent requests. See the pagination guide: https://docs.volcengine.com/docs/82379/2318272",
+   "data": {
+    "Documentation": "https://docs.volcengine.com/docs/82379/2318272",
+    "MaxPageWindow": "10000",
+    "PageNumber": "101",
+    "PageSize": "100",
+    "RequestedPageWindow": "10100",
+    "ResourceType": "AssetGroup"
+   }
+  }
+ },
+ {
+  "name": "p6_v34_create_no_name",
+  "action": "CreateAssetGroup",
+  "raw_body": "{\"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.Name",
+   "message": "The required parameter Name is missing.",
+   "data": {
+    "__Message.parameter": "Name"
+   }
+  }
+ },
+ {
+  "name": "p6_v35_create_bad_type",
+  "action": "CreateAssetGroup",
+  "raw_body": "{\"Name\": \"probe-never\", \"GroupType\": \"BOGUS\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.GroupType",
+   "message": "The specified parameter GroupType is invalid.",
+   "data": {
+    "__Message.parameter": "GroupType"
+   }
+  }
+ },
+ {
+  "name": "p6_v36_create_name_65",
+  "action": "CreateAssetGroup",
+  "raw_body": "{\"Name\": \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p6_v37_get_no_id",
+  "action": "GetAssetGroup",
+  "raw_body": "{\"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.Id",
+   "message": "The required parameter Id is missing.",
+   "data": {
+    "__Message.parameter": "Id"
+   }
+  }
+ },
+ {
+  "name": "p6_v38_get_bogus",
+  "action": "GetAssetGroup",
+  "raw_body": "{\"Id\": \"group-20990101120000-zzzzz\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 404,
+   "official_code": "NotFound.group_id"
+  }
+ },
+ {
+  "name": "p6_v39_getasset_no_id",
+  "action": "GetAsset",
+  "raw_body": "{\"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.Id",
+   "message": "The required parameter Id is missing.",
+   "data": {
+    "__Message.parameter": "Id"
+   }
+  }
+ },
+ {
+  "name": "p6_v40_getasset_bogus",
+  "action": "GetAsset",
+  "raw_body": "{\"Id\": \"asset-20990101120000-zzzzz\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 404,
+   "official_code": "NotFound.asset_id"
+  }
+ },
+ {
+  "name": "p6_v41_update_no_id",
+  "action": "UpdateAssetGroup",
+  "raw_body": "{\"Name\": \"x\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.Id",
+   "message": "The required parameter Id is missing.",
+   "data": {
+    "__Message.parameter": "Id"
+   }
+  }
+ },
+ {
+  "name": "p6_v42_delete_no_id",
+  "action": "DeleteAssetGroup",
+  "raw_body": "{\"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.Id",
+   "message": "The required parameter Id is missing.",
+   "data": {
+    "__Message.parameter": "Id"
+   }
+  }
+ },
+ {
+  "name": "p6_v43_updateasset_bogus",
+  "action": "UpdateAsset",
+  "raw_body": "{\"Id\": \"asset-20990101120000-zzzzz\", \"Name\": \"x\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 404,
+   "official_code": "NotFound.asset_id"
+  }
+ },
+ {
+  "name": "p6_v44_deleteasset_bogus",
+  "action": "DeleteAsset",
+  "raw_body": "{\"Id\": \"asset-20990101120000-zzzzz\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 404,
+   "official_code": "NotFound.asset_id"
+  }
+ },
+ {
+  "name": "p6_v45_createasset_no_group",
+  "action": "CreateAsset",
+  "raw_body": "{\"URL\": \"https://example.invalid/a.jpg\", \"AssetType\": \"Image\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.GroupId",
+   "message": "The required parameter GroupId is missing.",
+   "data": {
+    "__Message.parameter": "GroupId"
+   }
+  }
+ },
+ {
+  "name": "p6_v46_createasset_bogus_group",
+  "action": "CreateAsset",
+  "raw_body": "{\"GroupId\": \"group-20990101120000-zzzzz\", \"URL\": \"https://example.invalid/a.jpg\", \"AssetType\": \"Image\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 404,
+   "official_code": "NotFound.group_id"
+  }
+ },
+ {
+  "name": "p6_v47_get_id_not_string",
+  "action": "GetAssetGroup",
+  "raw_body": "{\"Id\": 5, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Id",
+   "message": "The specified parameter Id is invalid.",
+   "data": {
+    "__Message.parameter": "Id"
+   }
+  }
+ },
+ {
+  "name": "p6_v48_vvs_no_callback",
+  "action": "CreateVisualValidateSession",
+  "raw_body": "{\"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.CallbackURL",
+   "message": "The required parameter CallbackURL is missing.",
+   "data": {
+    "__Message.parameter": "CallbackURL"
+   }
+  }
+ },
+ {
+  "name": "p6_v49_vvr_no_token",
+  "action": "GetVisualValidateResult",
+  "raw_body": "{\"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.BytedToken",
+   "message": "The required parameter BytedToken is missing.",
+   "data": {
+    "__Message.parameter": "BytedToken"
+   }
+  }
+ },
+ {
+  "name": "p6_v50_vvr_bogus",
+  "action": "GetVisualValidateResult",
+  "raw_body": "{\"BytedToken\": \"vvs-20990101120000-zzzzz\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 404,
+   "official_code": "NotFound.vvs-20990101120000-zzzzz"
+  }
+ },
+ {
+  "name": "p6_v51_unknown_toplevel_field_ok",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"Bogus\": 1, \"GroupIds\": [\"x\"], \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p7_w01_grouptype_empty",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"\"}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.GroupType",
+   "message": "The required parameter GroupType is missing.",
+   "data": {
+    "__Message.parameter": "GroupType"
+   }
+  }
+ },
+ {
+  "name": "p7_w02_grouptype_number",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": 5}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Filter.GroupType",
+   "message": "The specified parameter Filter.GroupType is invalid.",
+   "data": {
+    "__Message.parameter": "Filter.GroupType"
+   }
+  }
+ },
+ {
+  "name": "p7_w03_assets_grouptype_empty",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"\"}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.Filter.GroupType",
+   "message": "The required parameter Filter.GroupType is missing.",
+   "data": {
+    "__Message.parameter": "Filter.GroupType"
+   }
+  }
+ },
+ {
+  "name": "p7_w04_filter_null",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": null, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.Filter.GroupType",
+   "message": "The required parameter Filter.GroupType is missing.",
+   "data": {
+    "__Message.parameter": "Filter.GroupType"
+   }
+  }
+ },
+ {
+  "name": "p7_w05_pagenumber_float",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"PageNumber\": 1.5, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.PageNumber",
+   "message": "The specified parameter PageNumber is invalid.",
+   "data": {
+    "__Message.parameter": "PageNumber"
+   }
+  }
+ },
+ {
+  "name": "p7_w06_pagesize_float",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"PageSize\": 2.5, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.PageSize",
+   "message": "The specified parameter PageSize is invalid.",
+   "data": {
+    "__Message.parameter": "PageSize"
+   }
+  }
+ },
+ {
+  "name": "p7_w07_pagesize_null",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"PageSize\": null, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p7_w08_maxresults_null",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"MaxResults\": null, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p7_w09_sortorder_empty",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"SortOrder\": \"\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p7_w10_sortby_number",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"SortBy\": 5, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.SortBy",
+   "message": "The specified parameter SortBy is invalid.",
+   "data": {
+    "__Message.parameter": "SortBy"
+   }
+  }
+ },
+ {
+  "name": "p7_w11_sortby_null",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"SortBy\": null, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p7_w12_nexttoken_null",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"NextToken\": null, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p7_w13_nexttoken_empty_with_pagesize",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"NextToken\": \"\", \"PageSize\": 5, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.NextToken",
+   "message": "NextToken must not be empty.",
+   "data": null
+  }
+ },
+ {
+  "name": "p7_w14_maxresults0_with_pagesize",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"MaxResults\": 0, \"PageSize\": 5, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.MaxResults",
+   "message": "MaxResults cannot be used together with PageNumber or PageSize.",
+   "data": null
+  }
+ },
+ {
+  "name": "p7_w15_pagesize0_with_maxresults",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"MaxResults\": 5, \"PageSize\": 0, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.MaxResults",
+   "message": "MaxResults cannot be used together with PageNumber or PageSize.",
+   "data": null
+  }
+ },
+ {
+  "name": "p7_w16_maxresults_str_with_pagesize",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"MaxResults\": \"x\", \"PageSize\": 5, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.MaxResults",
+   "message": "The specified parameter MaxResults is invalid.",
+   "data": {
+    "__Message.parameter": "MaxResults"
+   }
+  }
+ },
+ {
+  "name": "p7_w17_maxresults_and_nexttoken_garbage_pagesize",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"MaxResults\": 5, \"NextToken\": \"abc\", \"PageSize\": 5, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.NextToken",
+   "message": "NextToken cannot be used together with PageNumber or PageSize.",
+   "data": null
+  }
+ },
+ {
+  "name": "p7_w18_groupids_null",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\", \"GroupIds\": null}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p7_w19_statuses_number_elem",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\", \"Statuses\": [5]}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Filter.Statuses",
+   "message": "The specified parameter Filter.Statuses is invalid.",
+   "data": {
+    "__Message.parameter": "Filter.Statuses"
+   }
+  }
+ },
+ {
+  "name": "p7_w20_filter_name_number",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\", \"Name\": 5}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Filter.Name",
+   "message": "The specified parameter Filter.Name is invalid.",
+   "data": {
+    "__Message.parameter": "Filter.Name"
+   }
+  }
+ },
+ {
+  "name": "p7_w21_get_id_empty",
+  "action": "GetAssetGroup",
+  "raw_body": "{\"Id\": \"\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.GroupID",
+   "message": "The required parameter GroupID is missing.",
+   "data": {
+    "__Message.parameter": "GroupID"
+   }
+  }
+ },
+ {
+  "name": "p7_w22_getasset_id_empty",
+  "action": "GetAsset",
+  "raw_body": "{\"Id\": \"\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.AssetID",
+   "message": "The required parameter AssetID is missing.",
+   "data": {
+    "__Message.parameter": "AssetID"
+   }
+  }
+ },
+ {
+  "name": "p7_w23_vvs_callback_empty",
+  "action": "CreateVisualValidateSession",
+  "raw_body": "{\"CallbackURL\": \"\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.CallbackURL",
+   "message": "The required parameter CallbackURL is missing.",
+   "data": {
+    "__Message.parameter": "CallbackURL"
+   }
+  }
+ },
+ {
+  "name": "p7_w24_vvr_token_empty",
+  "action": "GetVisualValidateResult",
+  "raw_body": "{\"BytedToken\": \"\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 404,
+   "official_code": "NotFound."
+  }
+ },
+ {
+  "name": "p7_w26_filter_groupid_singular_bogus",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\", \"GroupId\": \"group-20990101120000-zzzzz\"}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p7_w27_toplevel_groupid_bogus",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"GroupId\": \"group-20990101120000-zzzzz\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p7_w28_filter_assetids_bogus",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\", \"AssetIds\": [\"asset-20990101120000-zzzzz\"]}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p7_w29_pagewindow_exact_10000",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"PageNumber\": 100, \"PageSize\": 100, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p7_w30_pagewindow_pagenumber_only",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"PageNumber\": 1001, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "LimitExceeded.PageNumberPagination",
+   "message": "The requested page window exceeds the maximum of 10000 for AssetGroup. Use MaxResults for the first request and NextToken for subsequent requests. See the pagination guide: https://docs.volcengine.com/docs/82379/2318272",
+   "data": {
+    "Documentation": "https://docs.volcengine.com/docs/82379/2318272",
+    "MaxPageWindow": "10000",
+    "PageNumber": "1001",
+    "PageSize": "10",
+    "RequestedPageWindow": "10010",
+    "ResourceType": "AssetGroup"
+   }
+  }
+ },
+ {
+  "name": "p7_w31_create_name_empty",
+  "action": "CreateAssetGroup",
+  "raw_body": "{\"Name\": \"\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.Name",
+   "message": "The required parameter Name is missing.",
+   "data": {
+    "__Message.parameter": "Name"
+   }
+  }
+ },
+ {
+  "name": "p7_w32_create_name_number",
+  "action": "CreateAssetGroup",
+  "raw_body": "{\"Name\": 5, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Name",
+   "message": "The specified parameter Name is invalid.",
+   "data": {
+    "__Message.parameter": "Name"
+   }
+  }
+ },
+ {
+  "name": "p7_w33_create_type_liveness",
+  "action": "CreateAssetGroup",
+  "raw_body": "{\"Name\": \"probe7-liveness\", \"GroupType\": \"LivenessFace\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.GroupType",
+   "message": "Only AIGC group type is supported",
+   "data": null
+  }
+ },
+ {
+  "name": "p7_w34_create_type_public",
+  "action": "CreateAssetGroup",
+  "raw_body": "{\"Name\": \"probe7-public\", \"GroupType\": \"Public\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.GroupType",
+   "message": "Only AIGC group type is supported",
+   "data": null
+  }
+ },
+ {
+  "name": "p7_w35_create_type_empty",
+  "action": "CreateAssetGroup",
+  "raw_body": "{\"Name\": \"probe7-emptytype\", \"GroupType\": \"\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p7_w36_update_id_empty",
+  "action": "UpdateAssetGroup",
+  "raw_body": "{\"Id\": \"\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.GroupID",
+   "message": "The required parameter GroupID is missing.",
+   "data": {
+    "__Message.parameter": "GroupID"
+   }
+  }
+ },
+ {
+  "name": "p7_w37_createasset_groupid_empty",
+  "action": "CreateAsset",
+  "raw_body": "{\"GroupId\": \"\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.URL",
+   "message": "The required parameter URL is missing.",
+   "data": {
+    "__Message.parameter": "URL"
+   }
+  }
+ },
+ {
+  "name": "p8_o01_nofilter_pagesize0",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"PageSize\": 0, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.Filter",
+   "message": "The required parameter Filter is missing.",
+   "data": {
+    "__Message.parameter": "Filter"
+   }
+  }
+ },
+ {
+  "name": "p8_o02_nofilter_pagesize_str",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"PageSize\": \"x\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.PageSize",
+   "message": "The specified parameter PageSize is invalid.",
+   "data": {
+    "__Message.parameter": "PageSize"
+   }
+  }
+ },
+ {
+  "name": "p8_o03_badtype_pagesize0",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"BOGUS\"}, \"PageSize\": 0, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.GroupType",
+   "message": "The specified parameter GroupType is invalid.",
+   "data": {
+    "__Message.parameter": "GroupType"
+   }
+  }
+ },
+ {
+  "name": "p8_o04_nofilter_nexttoken_empty",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"NextToken\": \"\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.Filter",
+   "message": "The required parameter Filter is missing.",
+   "data": {
+    "__Message.parameter": "Filter"
+   }
+  }
+ },
+ {
+  "name": "p8_o05_emptyfilter_mix",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {}, \"MaxResults\": 5, \"PageSize\": 5, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.Filter.GroupType",
+   "message": "The required parameter Filter.GroupType is missing.",
+   "data": {
+    "__Message.parameter": "Filter.GroupType"
+   }
+  }
+ },
+ {
+  "name": "p8_o06_badtype_mix",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"BOGUS\"}, \"MaxResults\": 5, \"PageSize\": 5, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.GroupType",
+   "message": "The specified parameter GroupType is invalid.",
+   "data": {
+    "__Message.parameter": "GroupType"
+   }
+  }
+ },
+ {
+  "name": "p8_o07_nofilter_sortby_bad",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"SortBy\": \"Bogus\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.Filter",
+   "message": "The required parameter Filter is missing.",
+   "data": {
+    "__Message.parameter": "Filter"
+   }
+  }
+ },
+ {
+  "name": "p8_o08_badtype_sortby_bad",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"BOGUS\"}, \"SortBy\": \"Bogus\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.GroupType",
+   "message": "The specified parameter GroupType is invalid.",
+   "data": {
+    "__Message.parameter": "GroupType"
+   }
+  }
+ },
+ {
+  "name": "p8_o09_pagesize0_sortby_bad",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"PageSize\": 0, \"SortBy\": \"Bogus\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.SortBy",
+   "message": "The specified parameter SortBy is invalid.",
+   "data": {
+    "__Message.parameter": "SortBy"
+   }
+  }
+ },
+ {
+  "name": "p8_o10_pagesize101_pagenumber0",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"PageSize\": 101, \"PageNumber\": 0, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.PageNumber",
+   "message": "PageNumber must be greater than 0",
+   "data": null
+  }
+ },
+ {
+  "name": "p8_o11_sortby_bad_sortorder_bad",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"SortBy\": \"Bogus\", \"SortOrder\": \"Bogus\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.SortBy",
+   "message": "The specified parameter SortBy is invalid.",
+   "data": {
+    "__Message.parameter": "SortBy"
+   }
+  }
+ },
+ {
+  "name": "p8_o12_maxresults0_sortby_bad",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"MaxResults\": 0, \"SortBy\": \"Bogus\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.SortBy",
+   "message": "The specified parameter SortBy is invalid.",
+   "data": {
+    "__Message.parameter": "SortBy"
+   }
+  }
+ },
+ {
+  "name": "p8_o13_assets_grouptype_number",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": 5}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Filter.GroupType",
+   "message": "The specified parameter Filter.GroupType is invalid.",
+   "data": {
+    "__Message.parameter": "Filter.GroupType"
+   }
+  }
+ },
+ {
+  "name": "p8_o14_groupids_bad_no_type",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupIds\": \"x\"}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Filter.GroupIds",
+   "message": "The specified parameter Filter.GroupIds is invalid.",
+   "data": {
+    "__Message.parameter": "Filter.GroupIds"
+   }
+  }
+ },
+ {
+  "name": "p8_o15_groupids_bad_pagesize0",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\", \"GroupIds\": \"x\"}, \"PageSize\": 0, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Filter.GroupIds",
+   "message": "The specified parameter Filter.GroupIds is invalid.",
+   "data": {
+    "__Message.parameter": "Filter.GroupIds"
+   }
+  }
+ },
+ {
+  "name": "p8_o16_badtype_groupids_bad",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"BOGUS\", \"GroupIds\": \"x\"}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Filter.GroupIds",
+   "message": "The specified parameter Filter.GroupIds is invalid.",
+   "data": {
+    "__Message.parameter": "Filter.GroupIds"
+   }
+  }
+ },
+ {
+  "name": "p8_o17_nexttoken_garbage_sortby_bad",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"NextToken\": \"abc\", \"SortBy\": \"Bogus\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.SortBy",
+   "message": "The specified parameter SortBy is invalid.",
+   "data": {
+    "__Message.parameter": "SortBy"
+   }
+  }
+ },
+ {
+  "name": "p8_o18_pagewindow_sortby_bad",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"PageNumber\": 1001, \"PageSize\": 100, \"SortBy\": \"Bogus\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.SortBy",
+   "message": "The specified parameter SortBy is invalid.",
+   "data": {
+    "__Message.parameter": "SortBy"
+   }
+  }
+ },
+ {
+  "name": "p8_o19_pagewindow_nofilter",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"PageNumber\": 1001, \"PageSize\": 100, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.Filter",
+   "message": "The required parameter Filter is missing.",
+   "data": {
+    "__Message.parameter": "Filter"
+   }
+  }
+ },
+ {
+  "name": "p8_o20_pagesize_str_sortby_bad",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"PageSize\": \"x\", \"SortBy\": \"Bogus\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.PageSize",
+   "message": "The specified parameter PageSize is invalid.",
+   "data": {
+    "__Message.parameter": "PageSize"
+   }
+  }
+ },
+ {
+  "name": "p8_o21_assets_groupids_bad_statuses_bad",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\", \"GroupIds\": \"x\", \"Statuses\": \"y\"}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Filter.GroupIds",
+   "message": "The specified parameter Filter.GroupIds is invalid.",
+   "data": {
+    "__Message.parameter": "Filter.GroupIds"
+   }
+  }
+ },
+ {
+  "name": "p8_o22_assets_sortby_updatetime",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"SortBy\": \"UpdateTime\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p8_o28_deletegroup_id_empty",
+  "action": "DeleteAssetGroup",
+  "raw_body": "{\"Id\": \"\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.GroupID",
+   "message": "The required parameter GroupID is missing.",
+   "data": {
+    "__Message.parameter": "GroupID"
+   }
+  }
+ },
+ {
+  "name": "p8_o29_deleteasset_id_empty",
+  "action": "DeleteAsset",
+  "raw_body": "{\"Id\": \"\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.AssetID",
+   "message": "The required parameter AssetID is missing.",
+   "data": {
+    "__Message.parameter": "AssetID"
+   }
+  }
+ },
+ {
+  "name": "p8_o30_updateasset_id_empty",
+  "action": "UpdateAsset",
+  "raw_body": "{\"Id\": \"\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.AssetID",
+   "message": "The required parameter AssetID is missing.",
+   "data": {
+    "__Message.parameter": "AssetID"
+   }
+  }
+ },
+ {
+  "name": "p8_o31_getasset_id_number",
+  "action": "GetAsset",
+  "raw_body": "{\"Id\": 5, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Id",
+   "message": "The specified parameter Id is invalid.",
+   "data": {
+    "__Message.parameter": "Id"
+   }
+  }
+ },
+ {
+  "name": "p8_o35_get_id_null",
+  "action": "GetAssetGroup",
+  "raw_body": "{\"Id\": null, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.GroupID",
+   "message": "The required parameter GroupID is missing.",
+   "data": {
+    "__Message.parameter": "GroupID"
+   }
+  }
+ },
+ {
+  "name": "p8_o36_createasset_empty",
+  "action": "CreateAsset",
+  "raw_body": "{\"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.GroupId",
+   "message": "The required parameter GroupId is missing.",
+   "data": {
+    "__Message.parameter": "GroupId"
+   }
+  }
+ },
+ {
+  "name": "p8_o40_createasset_nogroup_nourl",
+  "action": "CreateAsset",
+  "raw_body": "{\"AssetType\": \"Image\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.GroupId",
+   "message": "The required parameter GroupId is missing.",
+   "data": {
+    "__Message.parameter": "GroupId"
+   }
+  }
+ },
+ {
+  "name": "p8_o41_createasset_groupid_number",
+  "action": "CreateAsset",
+  "raw_body": "{\"GroupId\": 5, \"URL\": \"https://example.invalid/a.jpg\", \"AssetType\": \"Image\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.GroupId",
+   "message": "The specified parameter GroupId is invalid.",
+   "data": {
+    "__Message.parameter": "GroupId"
+   }
+  }
+ },
+ {
+  "name": "p8_o44_creategroup_desc_number",
+  "action": "CreateAssetGroup",
+  "raw_body": "{\"Name\": \"probe8-desc-number\", \"Description\": 5, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Description",
+   "message": "The specified parameter Description is invalid.",
+   "data": {
+    "__Message.parameter": "Description"
+   }
+  }
+ },
+ {
+  "name": "p8_o45_creategroup_type_number",
+  "action": "CreateAssetGroup",
+  "raw_body": "{\"Name\": \"probe8-type-number\", \"GroupType\": 5, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.GroupType",
+   "message": "The specified parameter GroupType is invalid.",
+   "data": {
+    "__Message.parameter": "GroupType"
+   }
+  }
+ },
+ {
+  "name": "p8_o46_creategroup_name_number_type_bad",
+  "action": "CreateAssetGroup",
+  "raw_body": "{\"Name\": 5, \"GroupType\": \"Bogus\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Name",
+   "message": "The specified parameter Name is invalid.",
+   "data": {
+    "__Message.parameter": "Name"
+   }
+  }
+ },
+ {
+  "name": "p8_o47_vvs_callback_number",
+  "action": "CreateVisualValidateSession",
+  "raw_body": "{\"CallbackURL\": 5, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.CallbackURL",
+   "message": "The specified parameter CallbackURL is invalid.",
+   "data": {
+    "__Message.parameter": "CallbackURL"
+   }
+  }
+ },
+ {
+  "name": "p8_o48_vvs_callback_not_url",
+  "action": "CreateVisualValidateSession",
+  "raw_body": "{\"CallbackURL\": \"not-a-url\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.CallbackURL",
+   "message": "CallbackURL must be a valid URL",
+   "data": null
+  }
+ },
+ {
+  "name": "p8_o49_vvr_token_number",
+  "action": "GetVisualValidateResult",
+  "raw_body": "{\"BytedToken\": 5, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.BytedToken",
+   "message": "The specified parameter BytedToken is invalid.",
+   "data": {
+    "__Message.parameter": "BytedToken"
+   }
+  }
+ },
+ {
+  "name": "p9_q01_nt_empty_sortby_bad",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"NextToken\": \"\", \"SortBy\": \"Bogus\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.SortBy",
+   "message": "The specified parameter SortBy is invalid.",
+   "data": {
+    "__Message.parameter": "SortBy"
+   }
+  }
+ },
+ {
+  "name": "p9_q02_nt_empty_maxresults0",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"NextToken\": \"\", \"MaxResults\": 0, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.NextToken",
+   "message": "NextToken must not be empty.",
+   "data": null
+  }
+ },
+ {
+  "name": "p9_q03_maxresults0_nt_garbage",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"MaxResults\": 0, \"NextToken\": \"abc\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.MaxResults",
+   "message": "MaxResults must be between 1 and 100",
+   "data": null
+  }
+ },
+ {
+  "name": "p9_q04_pagesize101_window",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"PageNumber\": 100, \"PageSize\": 101, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.PageSize",
+   "message": "PageSize must not exceed 100",
+   "data": null
+  }
+ },
+ {
+  "name": "p9_q05_groups_type_lower",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"aigc\"}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.GroupType",
+   "message": "The specified parameter GroupType is invalid.",
+   "data": {
+    "__Message.parameter": "GroupType"
+   }
+  }
+ },
+ {
+  "name": "p9_q06_assets_type_lower",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"aigc\"}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Filter.GroupType",
+   "message": "The specified parameter Filter.GroupType is invalid.",
+   "data": {
+    "__Message.parameter": "Filter.GroupType"
+   }
+  }
+ },
+ {
+  "name": "p9_q07_sortorder_bad_pagesize0",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"SortOrder\": \"Bogus\", \"PageSize\": 0, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.SortOrder",
+   "message": "The specified parameter SortOrder is invalid.",
+   "data": {
+    "__Message.parameter": "SortOrder"
+   }
+  }
+ },
+ {
+  "name": "p9_q08_nt_garbage_sortorder_bad",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"NextToken\": \"abc\", \"SortOrder\": \"Bogus\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.SortOrder",
+   "message": "The specified parameter SortOrder is invalid.",
+   "data": {
+    "__Message.parameter": "SortOrder"
+   }
+  }
+ },
+ {
+  "name": "p9_q09_type_err_order_a",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"PageSize\":\"x\",\"Filter\":{\"GroupType\":\"AIGC\",\"GroupIds\":\"y\"},\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.PageSize",
+   "message": "The specified parameter PageSize is invalid.",
+   "data": {
+    "__Message.parameter": "PageSize"
+   }
+  }
+ },
+ {
+  "name": "p9_q10_type_err_order_b",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\":{\"GroupType\":\"AIGC\",\"GroupIds\":\"y\"},\"PageSize\":\"x\",\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Filter.GroupIds",
+   "message": "The specified parameter Filter.GroupIds is invalid.",
+   "data": {
+    "__Message.parameter": "Filter.GroupIds"
+   }
+  }
+ },
+ {
+  "name": "p9_q11_assets_filter_null",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": null, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.Filter.GroupType",
+   "message": "The required parameter Filter.GroupType is missing.",
+   "data": {
+    "__Message.parameter": "Filter.GroupType"
+   }
+  }
+ },
+ {
+  "name": "p9_q12_nt_empty_pagenumber0",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"NextToken\": \"\", \"PageNumber\": 0, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.NextToken",
+   "message": "NextToken must not be empty.",
+   "data": null
+  }
+ },
+ {
+  "name": "p9_q13_pagenumber0_maxresults5",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"PageNumber\": 0, \"MaxResults\": 5, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.MaxResults",
+   "message": "MaxResults cannot be used together with PageNumber or PageSize.",
+   "data": null
+  }
+ },
+ {
+  "name": "p9_q14_createasset_type_lower",
+  "action": "CreateAsset",
+  "raw_body": "{\"GroupId\": \"group-20990101120000-zzzzz\", \"URL\": \"https://example.invalid/a.jpg\", \"AssetType\": \"image\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.AssetType",
+   "message": "The specified parameter AssetType is invalid.",
+   "data": {
+    "__Message.parameter": "AssetType"
+   }
+  }
+ },
+ {
+  "name": "p9_q15_createasset_url_ftp",
+  "action": "CreateAsset",
+  "raw_body": "{\"GroupId\": \"group-20990101120000-zzzzz\", \"URL\": \"ftp://example.invalid/a.jpg\", \"AssetType\": \"Image\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.URL",
+   "message": "URL must be a valid HTTP or HTTPS URL",
+   "data": null
+  }
+ },
+ {
+  "name": "p9_q16_update_asset_no_id",
+  "action": "UpdateAsset",
+  "raw_body": "{\"Name\": \"x\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.Id",
+   "message": "The required parameter Id is missing.",
+   "data": {
+    "__Message.parameter": "Id"
+   }
+  }
+ },
+ {
+  "name": "p9_q17_creategroup_type_lower",
+  "action": "CreateAssetGroup",
+  "raw_body": "{\"Name\": \"probe9-lower\", \"GroupType\": \"aigc\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.GroupType",
+   "message": "The specified parameter GroupType is invalid.",
+   "data": {
+    "__Message.parameter": "GroupType"
+   }
+  }
+ },
+ {
+  "name": "p9_q18_vvs_callback_ftp",
+  "action": "CreateVisualValidateSession",
+  "raw_body": "{\"CallbackURL\": \"ftp://example.invalid/cb\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.CallbackURL",
+   "message": "CallbackURL scheme must be http or https",
+   "data": null
+  }
+ },
+ {
+  "name": "p9_q19_groups_pagesize_only_window",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"PageSize\": 100, \"PageNumber\": 100, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p9_q20_assets_window_exact",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"PageSize\": 100, \"PageNumber\": 200, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p9_q21_type_bad_and_groupids_null",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"Bogus\", \"GroupIds\": null}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.GroupType",
+   "message": "The specified parameter GroupType is invalid.",
+   "data": {
+    "__Message.parameter": "GroupType"
+   }
+  }
+ },
+ {
+  "name": "p9_q22_statuses_valid",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\", \"Statuses\": [\"Active\", \"Processing\", \"Failed\"]}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p9_q23_filter_unknown_key",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\", \"Foo\": 1}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p9_q24_toplevel_maxresults_str_and_filter_missing",
+  "action": "ListAssets",
+  "raw_body": "{\"MaxResults\": \"x\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.MaxResults",
+   "message": "The specified parameter MaxResults is invalid.",
+   "data": {
+    "__Message.parameter": "MaxResults"
+   }
+  }
+ },
+ {
+  "name": "p10_n01_pagesize_10_0",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\":{\"GroupType\":\"AIGC\"},\"PageSize\":10.0,\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.PageSize",
+   "message": "The specified parameter PageSize is invalid.",
+   "data": null
+  }
+ },
+ {
+  "name": "p10_n02_pagesize_1e1",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\":{\"GroupType\":\"AIGC\"},\"PageSize\":1e1,\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.PageSize",
+   "message": "The specified parameter PageSize is invalid.",
+   "data": null
+  }
+ },
+ {
+  "name": "p10_n03_pagenumber_2p31",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\":{\"GroupType\":\"AIGC\"},\"PageNumber\":2147483648,\"PageSize\":1,\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "LimitExceeded.PageNumberPagination",
+   "message": "The requested page window exceeds the maximum of 10000 for AssetGroup. Use MaxResults for the first request and NextToken for subsequent requests. See the pagination guide: https://docs.volcengine.com/docs/82379/2318272",
+   "data": null
+  }
+ },
+ {
+  "name": "p10_n04_pagenumber_2p63",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\":{\"GroupType\":\"AIGC\"},\"PageNumber\":9223372036854775808,\"PageSize\":1,\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.PageNumber",
+   "message": "The specified parameter PageNumber is invalid.",
+   "data": null
+  }
+ },
+ {
+  "name": "p10_n05_maxresults_true",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\":{\"GroupType\":\"AIGC\"},\"MaxResults\":true,\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.MaxResults",
+   "message": "The specified parameter MaxResults is invalid.",
+   "data": null
+  }
+ },
+ {
+  "name": "p10_n06_pagesize_neg0",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\":{\"GroupType\":\"AIGC\"},\"PageSize\":-0,\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.PageSize",
+   "message": "PageSize must be greater than 0",
+   "data": null
+  }
+ },
+ {
+  "name": "p10_n07_pagenumber_2p31_minus1",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\":{\"GroupType\":\"AIGC\"},\"PageNumber\":2147483647,\"PageSize\":1,\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "LimitExceeded.PageNumberPagination",
+   "message": "The requested page window exceeds the maximum of 10000 for AssetGroup. Use MaxResults for the first request and NextToken for subsequent requests. See the pagination guide: https://docs.volcengine.com/docs/82379/2318272",
+   "data": null
+  }
+ },
+ {
+  "name": "p10_n08_maxresults_2p31",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\":{\"GroupType\":\"AIGC\"},\"MaxResults\":2147483648,\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.MaxResults",
+   "message": "The specified parameter MaxResults is invalid.",
+   "data": null
+  }
+ },
+ {
+  "name": "p10_n09_dup_key_pagesize",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\":{\"GroupType\":\"AIGC\"},\"PageSize\":0,\"PageSize\":5,\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p10_n10_dup_key_filter",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\":{\"GroupType\":\"BOGUS\"},\"Filter\":{\"GroupType\":\"AIGC\"},\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p10_n11_trailing_garbage",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\":{\"GroupType\":\"AIGC\"},\"ProjectName\":\"__PROJECT__\"} xyz",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.BodyFormat",
+   "message": "The format of parameter in body is invalid.",
+   "data": null
+  }
+ },
+ {
+  "name": "p10_n12_bad_json",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\":{\"GroupType\":\"AIGC\"},\"ProjectName\":\"__PROJECT__\"",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.BodyFormat",
+   "message": "The format of parameter in body is invalid.",
+   "data": null
+  }
+ },
+ {
+  "name": "p10_n13_case_insensitive_key",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"filter\":{\"grouptype\":\"AIGC\"},\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.Filter",
+   "message": "The required parameter Filter is missing.",
+   "data": null
+  }
+ },
+ {
+  "name": "p10_n14_case_key_pagesize",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\":{\"GroupType\":\"AIGC\"},\"pagesize\":0,\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.PageSize",
+   "message": "PageSize must be greater than 0",
+   "data": null
+  }
+ },
+ {
+  "name": "p11_r01_pagesize_2p31",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\":{\"GroupType\":\"AIGC\"},\"PageNumber\":1,\"PageSize\":2147483648,\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.PageSize",
+   "message": "PageSize must not exceed 100",
+   "data": null
+  }
+ },
+ {
+  "name": "p11_r02_pagesize_2p63",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\":{\"GroupType\":\"AIGC\"},\"PageNumber\":1,\"PageSize\":9223372036854775808,\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.PageSize",
+   "message": "The specified parameter PageSize is invalid.",
+   "data": {
+    "__Message.parameter": "PageSize"
+   }
+  }
+ },
+ {
+  "name": "p11_r03_sortorder_number",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\":{\"GroupType\":\"AIGC\"},\"SortOrder\":5,\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.SortOrder",
+   "message": "The specified parameter SortOrder is invalid.",
+   "data": {
+    "__Message.parameter": "SortOrder"
+   }
+  }
+ },
+ {
+  "name": "p11_r05_filter_number",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\":5,\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Filter",
+   "message": "The specified parameter Filter is invalid.",
+   "data": {
+    "__Message.parameter": "Filter"
+   }
+  }
+ },
+ {
+  "name": "p11_r06_id_bool",
+  "action": "GetAsset",
+  "raw_body": "{\"Id\":true,\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Id",
+   "message": "The specified parameter Id is invalid.",
+   "data": {
+    "__Message.parameter": "Id"
+   }
+  }
+ },
+ {
+  "name": "p11_r07_dup_typeerr_then_ok",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\":{\"GroupType\":\"AIGC\"},\"PageSize\":\"x\",\"PageSize\":5,\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.PageSize",
+   "message": "The specified parameter PageSize is invalid.",
+   "data": {
+    "__Message.parameter": "PageSize"
+   }
+  }
+ },
+ {
+  "name": "p11_r08_url_empty",
+  "action": "CreateAsset",
+  "raw_body": "{\"GroupId\": \"group-20990101120000-zzzzz\", \"URL\": \"\", \"AssetType\": \"Image\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.URL",
+   "message": "The required parameter URL is missing.",
+   "data": {
+    "__Message.parameter": "URL"
+   }
+  }
+ },
+ {
+  "name": "p11_r09_assettype_empty",
+  "action": "CreateAsset",
+  "raw_body": "{\"GroupId\": \"group-20990101120000-zzzzz\", \"URL\": \"https://example.invalid/a.jpg\", \"AssetType\": \"\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.AssetType",
+   "message": "The required parameter AssetType is missing.",
+   "data": {
+    "__Message.parameter": "AssetType"
+   }
+  }
+ },
+ {
+  "name": "p11_r10_badtype_badurl",
+  "action": "CreateAsset",
+  "raw_body": "{\"GroupId\": \"group-20990101120000-zzzzz\", \"URL\": \"not-a-url\", \"AssetType\": \"Bogus\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.URL",
+   "message": "URL must be a valid HTTP or HTTPS URL",
+   "data": null
+  }
+ },
+ {
+  "name": "p11_r11_groupid_empty_full",
+  "action": "CreateAsset",
+  "raw_body": "{\"GroupId\": \"\", \"URL\": \"https://example.invalid/a.jpg\", \"AssetType\": \"Image\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.GroupID",
+   "message": "The required parameter GroupID is missing.",
+   "data": {
+    "__Message.parameter": "GroupID"
+   }
+  }
+ },
+ {
+  "name": "p11_r12_nourl_badtype",
+  "action": "CreateAsset",
+  "raw_body": "{\"GroupId\": \"group-20990101120000-zzzzz\", \"AssetType\": \"Bogus\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.URL",
+   "message": "The required parameter URL is missing.",
+   "data": {
+    "__Message.parameter": "URL"
+   }
+  }
+ },
+ {
+  "name": "p11_r13_name_number_nogroup",
+  "action": "CreateAsset",
+  "raw_body": "{\"Name\": 5, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Name",
+   "message": "The specified parameter Name is invalid.",
+   "data": {
+    "__Message.parameter": "Name"
+   }
+  }
+ },
+ {
+  "name": "p11_r14_vvr_token_null",
+  "action": "GetVisualValidateResult",
+  "raw_body": "{\"BytedToken\": null, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 404,
+   "official_code": "NotFound."
+  }
+ },
+ {
+  "name": "p11_r15_vvs_callback_null",
+  "action": "CreateVisualValidateSession",
+  "raw_body": "{\"CallbackURL\": null, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.CallbackURL",
+   "message": "The required parameter CallbackURL is missing.",
+   "data": {
+    "__Message.parameter": "CallbackURL"
+   }
+  }
+ },
+ {
+  "name": "p11_r16_get_id_whitespace",
+  "action": "GetAssetGroup",
+  "raw_body": "{\"Id\": \"  \", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.GroupID",
+   "message": "The required parameter GroupID is missing.",
+   "data": {
+    "__Message.parameter": "GroupID"
+   }
+  }
+ },
+ {
+  "name": "p11_r17_create_name_whitespace",
+  "action": "CreateAssetGroup",
+  "raw_body": "{\"Name\": \" \", \"GroupType\": \"Bogus\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.Name",
+   "message": "The required parameter Name is missing.",
+   "data": {
+    "__Message.parameter": "Name"
+   }
+  }
+ },
+ {
+  "name": "p11_r18_update_name_empty_bogus",
+  "action": "UpdateAssetGroup",
+  "raw_body": "{\"Id\": \"group-20990101120000-zzzzz\", \"Name\": \"\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Name",
+   "message": "Name cannot be empty string",
+   "data": null
+  }
+ },
+ {
+  "name": "p11_r19_updateasset_noname_bogus",
+  "action": "UpdateAsset",
+  "raw_body": "{\"Id\": \"asset-20990101120000-zzzzz\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 404,
+   "official_code": "NotFound.asset_id"
+  }
+ },
+ {
+  "name": "p11_r20_assettype_video_badurl",
+  "action": "CreateAsset",
+  "raw_body": "{\"GroupId\": \"group-20990101120000-zzzzz\", \"URL\": \"http://\", \"AssetType\": \"Video\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.URL",
+   "message": "URL must be a valid HTTP or HTTPS URL",
+   "data": null
+  }
+ },
+ {
+  "name": "p11_r21_vvs_ok_shape_invalid_scheme_data",
+  "action": "CreateVisualValidateSession",
+  "raw_body": "{\"CallbackURL\": \"ftp://x\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.CallbackURL",
+   "message": "CallbackURL scheme must be http or https",
+   "data": null
+  }
+ },
+ {
+  "name": "p12_s01_mix_maxresults_pagesize_bad_sortby",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"MaxResults\": 5, \"PageSize\": 5, \"SortBy\": \"Bogus\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.SortBy",
+   "message": "The specified parameter SortBy is invalid.",
+   "data": {
+    "__Message.parameter": "SortBy"
+   }
+  }
+ },
+ {
+  "name": "p12_s02_nt_empty_bad_sortorder",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"NextToken\": \"\", \"SortOrder\": \"Bogus\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.SortOrder",
+   "message": "The specified parameter SortOrder is invalid.",
+   "data": {
+    "__Message.parameter": "SortOrder"
+   }
+  }
+ },
+ {
+  "name": "p12_s03_nt_pagesize_bad_sortorder",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"NextToken\": \"abc\", \"PageSize\": 5, \"SortOrder\": \"Bogus\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.SortOrder",
+   "message": "The specified parameter SortOrder is invalid.",
+   "data": {
+    "__Message.parameter": "SortOrder"
+   }
+  }
+ },
+ {
+  "name": "p12_s04_groups_type_empty_bad_sortby",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"\"}, \"SortBy\": \"Bogus\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.GroupType",
+   "message": "The required parameter GroupType is missing.",
+   "data": {
+    "__Message.parameter": "GroupType"
+   }
+  }
+ },
+ {
+  "name": "p12_s05_groupids_empty_string_elem",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\", \"GroupIds\": [\"\"]}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p12_s06_assets_groupids_empty_string_elem",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\", \"GroupIds\": [\"\"]}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p12_s07_maxresults101_window_irrelevant",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"MaxResults\": 101, \"SortBy\": \"GroupId\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.MaxResults",
+   "message": "MaxResults must be between 1 and 100",
+   "data": null
+  }
+ },
+ {
+  "name": "p12_s08_assets_sortby_groupid_desc",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"SortBy\": \"GroupId\", \"SortOrder\": \"Desc\", \"MaxResults\": 1, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p12_s09_update_noid_name_empty",
+  "action": "UpdateAssetGroup",
+  "raw_body": "{\"Name\": \"\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.Id",
+   "message": "The required parameter Id is missing.",
+   "data": {
+    "__Message.parameter": "Id"
+   }
+  }
+ },
+ {
+  "name": "p12_s10_update_idempty_name_empty",
+  "action": "UpdateAssetGroup",
+  "raw_body": "{\"Id\": \"\", \"Name\": \"\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.GroupID",
+   "message": "The required parameter GroupID is missing.",
+   "data": {
+    "__Message.parameter": "GroupID"
+   }
+  }
+ },
+ {
+  "name": "p12_s11_update_bogus_name_empty_desc_number",
+  "action": "UpdateAssetGroup",
+  "raw_body": "{\"Id\": \"group-20990101120000-zzzzz\", \"Name\": \"\", \"Description\": 5, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Description",
+   "message": "The specified parameter Description is invalid.",
+   "data": {
+    "__Message.parameter": "Description"
+   }
+  }
+ },
+ {
+  "name": "p12_s12_updateasset_bogus_name_empty",
+  "action": "UpdateAsset",
+  "raw_body": "{\"Id\": \"asset-20990101120000-zzzzz\", \"Name\": \"\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 404,
+   "official_code": "NotFound.asset_id"
+  }
+ },
+ {
+  "name": "p12_s13_updateasset_idempty_name_number",
+  "action": "UpdateAsset",
+  "raw_body": "{\"Id\": \"\", \"Name\": 5, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Name",
+   "message": "The specified parameter Name is invalid.",
+   "data": {
+    "__Message.parameter": "Name"
+   }
+  }
+ },
+ {
+  "name": "p12_s14_update_id_number_name_empty",
+  "action": "UpdateAssetGroup",
+  "raw_body": "{\"Id\": 5, \"Name\": \"\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Id",
+   "message": "The specified parameter Id is invalid.",
+   "data": {
+    "__Message.parameter": "Id"
+   }
+  }
+ },
+ {
+  "name": "p12_s15_get_id_padded",
+  "action": "GetAssetGroup",
+  "raw_body": "{\"Id\": \"  group-20990101120000-zzzzz  \", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 404,
+   "official_code": "NotFound.group_id"
+  }
+ },
+ {
+  "name": "p12_s16_delete_bogus_extra",
+  "action": "DeleteAssetGroup",
+  "raw_body": "{\"Id\": \"group-20990101120000-zzzzz\", \"Name\": 5, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 404,
+   "official_code": "NotFound.group_id"
+  }
+ },
+ {
+  "name": "p12_s17_create_desc_number_name_missing",
+  "action": "CreateAssetGroup",
+  "raw_body": "{\"Description\": 5, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Description",
+   "message": "The specified parameter Description is invalid.",
+   "data": {
+    "__Message.parameter": "Description"
+   }
+  }
+ },
+ {
+  "name": "p12_s18_create_type_bogus_name_missing",
+  "action": "CreateAssetGroup",
+  "raw_body": "{\"GroupType\": \"Bogus\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.Name",
+   "message": "The required parameter Name is missing.",
+   "data": {
+    "__Message.parameter": "Name"
+   }
+  }
+ },
+ {
+  "name": "p12_s19_vvs_extra_fields",
+  "action": "CreateVisualValidateSession",
+  "raw_body": "{\"CallbackURL\": \"\", \"Foo\": 1, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.CallbackURL",
+   "message": "The required parameter CallbackURL is missing.",
+   "data": {
+    "__Message.parameter": "CallbackURL"
+   }
+  }
+ },
+ {
+  "name": "p12_s20_createasset_name_empty_ok_order",
+  "action": "CreateAsset",
+  "raw_body": "{\"GroupId\": \"group-20990101120000-zzzzz\", \"URL\": \"https://example.invalid/a.jpg\", \"AssetType\": \"Image\", \"Name\": \"\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 404,
+   "official_code": "NotFound.group_id"
+  }
+ },
+ {
+  "name": "p12_s21_createasset_padded_group",
+  "action": "CreateAsset",
+  "raw_body": "{\"GroupId\": \"  \", \"URL\": \"https://example.invalid/a.jpg\", \"AssetType\": \"Image\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.GroupId",
+   "message": "GroupId format must be group-{timestamp}-{random}",
+   "data": null
+  }
+ },
+ {
+  "name": "p12_s22_groups_window_nexttoken_ignored",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"PageNumber\": 200, \"PageSize\": 100, \"SortOrder\": \"Asc\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "LimitExceeded.PageNumberPagination",
+   "message": "The requested page window exceeds the maximum of 10000 for AssetGroup. Use MaxResults for the first request and NextToken for subsequent requests. See the pagination guide: https://docs.volcengine.com/docs/82379/2318272",
+   "data": {
+    "Documentation": "https://docs.volcengine.com/docs/82379/2318272",
+    "MaxPageWindow": "10000",
+    "PageNumber": "200",
+    "PageSize": "100",
+    "RequestedPageWindow": "20000",
+    "ResourceType": "AssetGroup"
+   }
+  }
+ },
+ {
+  "name": "p12_s23_assets_bad_type_value_and_sortby",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"Bogus\"}, \"SortBy\": \"Bogus\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Filter.GroupType",
+   "message": "The specified parameter Filter.GroupType is invalid.",
+   "data": {
+    "__Message.parameter": "Filter.GroupType"
+   }
+  }
+ },
+ {
+  "name": "p12_s24_filter_string_and_pagesize_str",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\":\"x\",\"PageSize\":\"y\",\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Filter",
+   "message": "The specified parameter Filter is invalid.",
+   "data": {
+    "__Message.parameter": "Filter"
+   }
+  }
+ },
+ {
+  "name": "p13_c01_filter_then_lower_filter",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\":{\"GroupType\":\"AIGC\",\"GroupIds\":[\"group-20990101120000-zzzzz\"]},\"filter\":{\"GroupType\":\"AIGC\"},\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p13_c02_lower_filter_then_filter",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"filter\":{\"GroupType\":\"AIGC\"},\"Filter\":{\"GroupType\":\"AIGC\",\"GroupIds\":[\"group-20990101120000-zzzzz\"]},\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p13_c03_groupids_then_lower",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\":{\"GroupType\":\"AIGC\",\"GroupIds\":[\"group-20990101120000-zzzzz\"],\"groupids\":[\"group-20261111121214-j48xq\"]},\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p13_c04_projectname_then_lower",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\":{\"GroupType\":\"AIGC\"},\"ProjectName\":\"__PROJECT__\",\"projectname\":\"default\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p13_c06_dup_filter_merge_test",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\":{\"GroupType\":\"AIGC\",\"GroupIds\":[\"group-20990101120000-zzzzz\"]},\"Filter\":{\"GroupType\":\"AIGC\"},\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p13_c07_lower_grouptype_only",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\":{\"grouptype\":\"AIGC\"},\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.Filter.GroupType",
+   "message": "The required parameter Filter.GroupType is missing.",
+   "data": {
+    "__Message.parameter": "Filter.GroupType"
+   }
+  }
+ },
+ {
+  "name": "p13_c08_FILTER_upper",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"FILTER\":{\"GroupType\":\"AIGC\"},\"Filter\":{\"GroupType\":\"AIGC\",\"GroupIds\":[\"group-20990101120000-zzzzz\"]},\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p13_c09_dup_projectname_last_default",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\":{\"GroupType\":\"AIGC\"},\"ProjectName\":\"__PROJECT__\",\"ProjectName\":\"default\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p13_c10_lower_id_get",
+  "action": "GetAssetGroup",
+  "raw_body": "{\"id\":\"group-20261111121214-j48xq\",\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.Id",
+   "message": "The required parameter Id is missing.",
+   "data": {
+    "__Message.parameter": "Id"
+   }
+  }
+ },
+ {
+  "name": "p13_u01_ca_groupid_empty_bad_url",
+  "action": "CreateAsset",
+  "raw_body": "{\"GroupId\": \"\", \"URL\": \"not-a-url\", \"AssetType\": \"Image\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.GroupID",
+   "message": "The required parameter GroupID is missing.",
+   "data": {
+    "__Message.parameter": "GroupID"
+   }
+  }
+ },
+ {
+  "name": "p13_u02_ca_groupid_empty_bad_type",
+  "action": "CreateAsset",
+  "raw_body": "{\"GroupId\": \"\", \"URL\": \"https://example.invalid/a.jpg\", \"AssetType\": \"Bogus\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.GroupID",
+   "message": "The required parameter GroupID is missing.",
+   "data": {
+    "__Message.parameter": "GroupID"
+   }
+  }
+ },
+ {
+  "name": "p13_u03_ca_groupid_badfmt_bad_url",
+  "action": "CreateAsset",
+  "raw_body": "{\"GroupId\": \"xx\", \"URL\": \"not-a-url\", \"AssetType\": \"Image\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.GroupId",
+   "message": "GroupId format must be group-{timestamp}-{random}",
+   "data": null
+  }
+ },
+ {
+  "name": "p13_u04_ca_groupid_null",
+  "action": "CreateAsset",
+  "raw_body": "{\"GroupId\": null, \"URL\": \"https://example.invalid/a.jpg\", \"AssetType\": \"Image\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.GroupID",
+   "message": "The required parameter GroupID is missing.",
+   "data": {
+    "__Message.parameter": "GroupID"
+   }
+  }
+ },
+ {
+  "name": "p13_u05_ca_groupid_badfmt",
+  "action": "CreateAsset",
+  "raw_body": "{\"GroupId\": \"group-abc\", \"URL\": \"https://example.invalid/a.jpg\", \"AssetType\": \"Image\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.GroupId",
+   "message": "GroupId format must be group-{timestamp}-{random}",
+   "data": null
+  }
+ },
+ {
+  "name": "p13_u06_ca_groupid_upper",
+  "action": "CreateAsset",
+  "raw_body": "{\"GroupId\": \"group-20990101120000-ZZZZZ\", \"URL\": \"https://example.invalid/a.jpg\", \"AssetType\": \"Image\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 404,
+   "official_code": "NotFound.group_id"
+  }
+ },
+ {
+  "name": "p13_u07_ca_groupid_short_rand",
+  "action": "CreateAsset",
+  "raw_body": "{\"GroupId\": \"group-20990101120000-zz\", \"URL\": \"https://example.invalid/a.jpg\", \"AssetType\": \"Image\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 404,
+   "official_code": "NotFound.group_id"
+  }
+ },
+ {
+  "name": "p13_u08_groups_type_whitespace",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"  \"}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.GroupType",
+   "message": "The required parameter GroupType is missing.",
+   "data": {
+    "__Message.parameter": "GroupType"
+   }
+  }
+ },
+ {
+  "name": "p13_u09_assets_type_whitespace",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"  \"}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Filter.GroupType",
+   "message": "The specified parameter Filter.GroupType is invalid.",
+   "data": {
+    "__Message.parameter": "Filter.GroupType"
+   }
+  }
+ },
+ {
+  "name": "p13_u10_getasset_id_null",
+  "action": "GetAsset",
+  "raw_body": "{\"Id\": null, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.AssetID",
+   "message": "The required parameter AssetID is missing.",
+   "data": {
+    "__Message.parameter": "AssetID"
+   }
+  }
+ },
+ {
+  "name": "p13_u11_update_name_whitespace_bogus",
+  "action": "UpdateAssetGroup",
+  "raw_body": "{\"Id\": \"group-20990101120000-zzzzz\", \"Name\": \"  \", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Name",
+   "message": "Name cannot be empty string",
+   "data": null
+  }
+ },
+ {
+  "name": "p13_u12_get_badfmt_id",
+  "action": "GetAssetGroup",
+  "raw_body": "{\"Id\": \"foo\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 404,
+   "official_code": "NotFound.group_id"
+  }
+ },
+ {
+  "name": "p13_u13_getasset_badfmt_id",
+  "action": "GetAsset",
+  "raw_body": "{\"Id\": \"foo\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.AssetID",
+   "message": "Id is Invalid",
+   "data": null
+  }
+ },
+ {
+  "name": "p13_u14_delete_badfmt_id",
+  "action": "DeleteAssetGroup",
+  "raw_body": "{\"Id\": \"foo\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 404,
+   "official_code": "NotFound.group_id"
+  }
+ },
+ {
+  "name": "p13_u15_ca_url_space",
+  "action": "CreateAsset",
+  "raw_body": "{\"GroupId\": \"group-20990101120000-zzzzz\", \"URL\": \"https://exa mple.invalid/a.jpg\", \"AssetType\": \"Image\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.URL",
+   "message": "URL must be a valid HTTP or HTTPS URL",
+   "data": null
+  }
+ },
+ {
+  "name": "p13_u16_ca_url_no_scheme_host",
+  "action": "CreateAsset",
+  "raw_body": "{\"GroupId\": \"group-20990101120000-zzzzz\", \"URL\": \"https:///a.jpg\", \"AssetType\": \"Image\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.URL",
+   "message": "URL must be a valid HTTP or HTTPS URL",
+   "data": null
+  }
+ },
+ {
+  "name": "p13_u17_vvs_cb_no_host",
+  "action": "CreateVisualValidateSession",
+  "raw_body": "{\"CallbackURL\": \"https://\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p13_u18_vvs_cb_relative",
+  "action": "CreateVisualValidateSession",
+  "raw_body": "{\"CallbackURL\": \"/callback\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.CallbackURL",
+   "message": "CallbackURL scheme must be http or https",
+   "data": null
+  }
+ },
+ {
+  "name": "p13_u19_ca_groupid_whitespace_no_url",
+  "action": "CreateAsset",
+  "raw_body": "{\"GroupId\": \"  \", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.URL",
+   "message": "The required parameter URL is missing.",
+   "data": {
+    "__Message.parameter": "URL"
+   }
+  }
+ },
+ {
+  "name": "p13_u20_groups_name_null_ok",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\", \"Name\": null}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p13_u21_assets_statuses_null_elem",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\", \"Statuses\": [null]}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p13_u22_groupids_null_elem",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\", \"GroupIds\": [null]}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p13_u23_create_name_whitespace_ok_type",
+  "action": "CreateAssetGroup",
+  "raw_body": "{\"Name\": \"  \", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "MissingParameter.Name",
+   "message": "The required parameter Name is missing.",
+   "data": {
+    "__Message.parameter": "Name"
+   }
+  }
+ },
+ {
+  "name": "p13_u24_maxresults_neg_with_nt",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"MaxResults\": -1, \"NextToken\": \"abc\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.MaxResults",
+   "message": "MaxResults must be between 1 and 100",
+   "data": null
+  }
+ },
+ {
+  "name": "p14_t01_Id_bogus_then_id_real",
+  "action": "GetAssetGroup",
+  "raw_body": "{\"Id\":\"group-20990101120000-zzzzz\",\"id\":\"group-20261111121214-j48xq\",\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p14_t02_id_bogus_then_Id_real",
+  "action": "GetAssetGroup",
+  "raw_body": "{\"id\":\"group-20990101120000-zzzzz\",\"Id\":\"group-20261111121214-j48xq\",\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p14_t03_Id_real_then_ID_bogus",
+  "action": "GetAssetGroup",
+  "raw_body": "{\"Id\":\"group-20261111121214-j48xq\",\"ID\":\"group-20990101120000-zzzzz\",\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 404,
+   "official_code": "NotFound.group_id"
+  }
+ },
+ {
+  "name": "p14_t04_asset_Id_bogus_then_iD_real",
+  "action": "GetAsset",
+  "raw_body": "{\"Id\":\"asset-20990101120000-zzzzz\",\"iD\":\"asset-20261111121214-q4sbz\",\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p14_t05_project_escape_list",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\":{\"GroupType\":\"AIGC\"},\"MaxResults\":3,\"ProjectName\":\"__PROJECT__\",\"projectname\":\"default\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p14_t06_project_escape_dup_exact",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\":{\"GroupType\":\"AIGC\"},\"MaxResults\":3,\"ProjectName\":\"__PROJECT__\",\"ProjectName\":\"default\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p14_t07_filter_merge_override",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\":{\"GroupType\":\"AIGC\",\"GroupIds\":[\"group-20990101120000-zzzzz\"]},\"filter\":{\"groupIds\":[\"group-20261111121214-j48xq\"]},\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p14_t08_project_escape_get_real_with_default",
+  "action": "GetAssetGroup",
+  "raw_body": "{\"Id\":\"group-20261111121214-j48xq\",\"ProjectName\":\"__PROJECT__\",\"PROJECTNAME\":\"default\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 404,
+   "official_code": "NotFound.group_id"
+  }
+ },
+ {
+  "name": "p14_t09_baseline_get_real",
+  "action": "GetAssetGroup",
+  "raw_body": "{\"Id\":\"group-20261111121214-j48xq\",\"ProjectName\":\"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p15_p05_getasset_foo",
+  "action": "GetAsset",
+  "raw_body": "{\"Id\": \"foo\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.AssetID",
+   "message": "Id is Invalid",
+   "data": null
+  }
+ },
+ {
+  "name": "p15_p06_updateasset_foo",
+  "action": "UpdateAsset",
+  "raw_body": "{\"Id\": \"foo\", \"Name\": \"x\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.AssetID",
+   "message": "Id is Invalid",
+   "data": null
+  }
+ },
+ {
+  "name": "p15_p07_deleteasset_foo",
+  "action": "DeleteAsset",
+  "raw_body": "{\"Id\": \"foo\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.AssetID",
+   "message": "Id is Invalid",
+   "data": null
+  }
+ },
+ {
+  "name": "p15_p08_getasset_upper",
+  "action": "GetAsset",
+  "raw_body": "{\"Id\": \"asset-20990101120000-ZZZZZ\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 404,
+   "official_code": "NotFound.asset_id"
+  }
+ },
+ {
+  "name": "p15_p09_getasset_abc",
+  "action": "GetAsset",
+  "raw_body": "{\"Id\": \"asset-abc\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.AssetID",
+   "message": "Id is Invalid",
+   "data": null
+  }
+ },
+ {
+  "name": "p15_p10_getasset_norand",
+  "action": "GetAsset",
+  "raw_body": "{\"Id\": \"asset-20990101120000-\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.AssetID",
+   "message": "Id is Invalid",
+   "data": null
+  }
+ },
+ {
+  "name": "p15_p11_getasset_padded",
+  "action": "GetAsset",
+  "raw_body": "{\"Id\": \" asset-20990101120000-zzzzz\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.AssetID",
+   "message": "Id is Invalid",
+   "data": null
+  }
+ },
+ {
+  "name": "p15_p12_getasset_capA",
+  "action": "GetAsset",
+  "raw_body": "{\"Id\": \"Asset-20990101120000-zzzzz\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.AssetID",
+   "message": "Id is Invalid",
+   "data": null
+  }
+ },
+ {
+  "name": "p15_p13_getasset_13digits",
+  "action": "GetAsset",
+  "raw_body": "{\"Id\": \"asset-2099010112000-zzzzz\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 404,
+   "official_code": "NotFound.asset_id"
+  }
+ },
+ {
+  "name": "p15_p14_getasset_suffix",
+  "action": "GetAsset",
+  "raw_body": "{\"Id\": \"asset-20990101120000-zzzzz-x\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.AssetID",
+   "message": "Id is Invalid",
+   "data": null
+  }
+ },
+ {
+  "name": "p15_p15_getasset_groupid",
+  "action": "GetAsset",
+  "raw_body": "{\"Id\": \"group-20990101120000-zzzzz\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.AssetID",
+   "message": "Id is Invalid",
+   "data": null
+  }
+ },
+ {
+  "name": "p15_p16_ca_g13",
+  "action": "CreateAsset",
+  "raw_body": "{\"GroupId\": \"group-2099010112000-zzzzz\", \"URL\": \"https://example.invalid/a.jpg\", \"AssetType\": \"Image\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 404,
+   "official_code": "NotFound.group_id"
+  }
+ },
+ {
+  "name": "p15_p17_ca_g_norand",
+  "action": "CreateAsset",
+  "raw_body": "{\"GroupId\": \"group-20990101120000-\", \"URL\": \"https://example.invalid/a.jpg\", \"AssetType\": \"Image\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.GroupId",
+   "message": "GroupId format must be group-{timestamp}-{random}",
+   "data": null
+  }
+ },
+ {
+  "name": "p15_p18_ca_g_underscore",
+  "action": "CreateAsset",
+  "raw_body": "{\"GroupId\": \"group-20990101120000-zz_zz\", \"URL\": \"https://example.invalid/a.jpg\", \"AssetType\": \"Image\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.GroupId",
+   "message": "GroupId format must be group-{timestamp}-{random}",
+   "data": null
+  }
+ },
+ {
+  "name": "p15_p19_ca_g_cap",
+  "action": "CreateAsset",
+  "raw_body": "{\"GroupId\": \"Group-20990101120000-zzzzz\", \"URL\": \"https://example.invalid/a.jpg\", \"AssetType\": \"Image\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.GroupId",
+   "message": "GroupId format must be group-{timestamp}-{random}",
+   "data": null
+  }
+ },
+ {
+  "name": "p15_p20_ca_g_suffix",
+  "action": "CreateAsset",
+  "raw_body": "{\"GroupId\": \"group-20990101120000-zzzzz-x\", \"URL\": \"https://example.invalid/a.jpg\", \"AssetType\": \"Image\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.GroupId",
+   "message": "GroupId format must be group-{timestamp}-{random}",
+   "data": null
+  }
+ },
+ {
+  "name": "p15_p21_ca_g15",
+  "action": "CreateAsset",
+  "raw_body": "{\"GroupId\": \"group-209901011200001-zzzzz\", \"URL\": \"https://example.invalid/a.jpg\", \"AssetType\": \"Image\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 404,
+   "official_code": "NotFound.group_id"
+  }
+ },
+ {
+  "name": "p15_p22_ca_name65",
+  "action": "CreateAsset",
+  "raw_body": "{\"GroupId\": \"group-20990101120000-zzzzz\", \"URL\": \"https://example.invalid/a.jpg\", \"AssetType\": \"Image\", \"Name\": \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Name",
+   "message": "Name must be no more than 64 characters",
+   "data": null
+  }
+ },
+ {
+  "name": "p15_p23_update_name65",
+  "action": "UpdateAssetGroup",
+  "raw_body": "{\"Id\": \"group-20990101120000-zzzzz\", \"Name\": \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 404,
+   "official_code": "NotFound.group_id"
+  }
+ },
+ {
+  "name": "p15_p24_update_desc301",
+  "action": "UpdateAssetGroup",
+  "raw_body": "{\"Id\": \"group-20990101120000-zzzzz\", \"Description\": \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Description",
+   "message": "Description too long",
+   "data": null
+  }
+ },
+ {
+  "name": "p15_p25_updateasset_name65",
+  "action": "UpdateAsset",
+  "raw_body": "{\"Id\": \"asset-20990101120000-zzzzz\", \"Name\": \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Name",
+   "message": "Name must be no more than 64 characters",
+   "data": null
+  }
+ },
+ {
+  "name": "p15_p26_get_public_group",
+  "action": "GetAssetGroup",
+  "raw_body": "{\"Id\": \"group-20261115112232-bll7j\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p15_p27_get_public_asset",
+  "action": "GetAsset",
+  "raw_body": "{\"Id\": \"asset-20261115112232-wstrg\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p15_p28_vvr_nonvvs",
+  "action": "GetVisualValidateResult",
+  "raw_body": "{\"BytedToken\": \"foo\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 404,
+   "official_code": "NotFound.foo"
+  }
+ },
+ {
+  "name": "p15_p29_list_name_empty",
+  "action": "ListAssetGroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\", \"Name\": \"\"}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p15_p31_lowercase_action",
+  "action": "listassetgroups",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"AIGC\"}, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidAction",
+   "message": "The specified action is invalid.",
+   "data": null
+  }
+ },
+ {
+  "name": "p15_p32_list_public_assets_page",
+  "action": "ListAssets",
+  "raw_body": "{\"Filter\": {\"GroupType\": \"Public\", \"GroupIds\": [\"group-20261115112232-bll7j\"]}, \"PageNumber\": 1, \"PageSize\": 2, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ },
+ {
+  "name": "p15_p33_create_desc301",
+  "action": "CreateAssetGroup",
+  "raw_body": "{\"Name\": \"probe15-desc301\", \"Description\": \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\", \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "error",
+   "http": 400,
+   "code": "InvalidParameter.Description",
+   "message": "Description too long",
+   "data": null
+  }
+ },
+ {
+  "name": "p15_p34_create_grouptype_null",
+  "action": "CreateAssetGroup",
+  "raw_body": "{\"Name\": \"probe15-null-type\", \"GroupType\": null, \"ProjectName\": \"__PROJECT__\"}",
+  "expect": {
+   "kind": "pass",
+   "official_http": 200,
+   "official_code": null
+  }
+ }
+]

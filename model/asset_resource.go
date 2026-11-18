@@ -12,6 +12,10 @@ import (
 const (
 	AssetResourceTypeGroup = "group"
 	AssetResourceTypeAsset = "asset"
+	// AssetResourceTypeVisualSession records ownership of a
+	// CreateVisualValidateSession BytedToken so only its creator can poll
+	// GetVisualValidateResult.
+	AssetResourceTypeVisualSession = "visual_session"
 
 	maxAssetResourceListInput = 1000
 )
@@ -55,6 +59,10 @@ func validateAssetResource(resource *AssetResource) error {
 		}
 	case AssetResourceTypeAsset:
 		if strings.TrimSpace(resource.GroupID) == "" {
+			return ErrAssetResourceInvalid
+		}
+	case AssetResourceTypeVisualSession:
+		if resource.GroupID != "" || resource.ParentID != nil {
 			return ErrAssetResourceInvalid
 		}
 	default:
@@ -178,7 +186,8 @@ func AuthorizeAssetResourceWithTx(tx *gorm.DB, access AssetResourceAccess) (*Ass
 	}
 	if access.UserID <= 0 || access.ChannelID <= 0 || strings.TrimSpace(access.BackendID) == "" ||
 		strings.TrimSpace(access.ProjectName) == "" || strings.TrimSpace(access.ResourceID) == "" ||
-		(access.ResourceType != AssetResourceTypeGroup && access.ResourceType != AssetResourceTypeAsset) {
+		(access.ResourceType != AssetResourceTypeGroup && access.ResourceType != AssetResourceTypeAsset &&
+			access.ResourceType != AssetResourceTypeVisualSession) {
 		return nil, ErrAssetResourceNotFound
 	}
 	var resource AssetResource

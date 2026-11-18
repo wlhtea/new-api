@@ -44,7 +44,7 @@ func TestVolcAssetBearerRouteModelFieldIsOptional(t *testing.T) {
 				assert.Equal(t, "ListAssetGroups", r.URL.Query().Get("Action"))
 				assert.NoError(t, json.Unmarshal(body, &upstreamPayload))
 				w.Header().Set("Content-Type", "application/json")
-				_, _ = w.Write([]byte(`{"ResponseMetadata":{"RequestId":"req-model-optional"},"Result":{"Items":[{"Id":"group-id","Name":"owned"}],"PageNumber":1,"PageSize":10,"TotalCount":1}}`))
+				_, _ = w.Write([]byte(`{"ResponseMetadata":{"RequestId":"req-model-optional"},"Result":{"Items":[{"Id":"group-20990101120000-g0001","Name":"owned"}],"PageNumber":1,"PageSize":10,"TotalCount":1}}`))
 			}))
 			defer upstream.Close()
 			baseURL := upstream.URL
@@ -65,7 +65,7 @@ func TestVolcAssetBearerRouteModelFieldIsOptional(t *testing.T) {
 			assert.Equal(t, 1, upstreamCalls)
 			assert.NotContains(t, upstreamPayload, "model")
 			assert.Equal(t, "router-project", upstreamPayload["ProjectName"])
-			assert.Contains(t, response.Body.String(), "group-id")
+			assert.Contains(t, response.Body.String(), "group-20990101120000-g0001")
 
 			var logs []model.Log
 			require.NoError(t, model.LOG_DB.Where("type = ?", model.LogTypeConsume).Find(&logs).Error)

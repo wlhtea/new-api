@@ -86,12 +86,12 @@ func setupVolcAssetRouterTest(t *testing.T) (*model.Token, *model.Channel) {
 	require.NoError(t, model.RecordAssetResourceWithTx(database, &model.AssetResource{
 		UserID: token.UserId, CreatorTokenID: token.Id, ChannelID: channel.Id,
 		BackendID: "router-backend", ProjectName: "router-project",
-		ResourceType: model.AssetResourceTypeGroup, ResourceID: "group-id",
+		ResourceType: model.AssetResourceTypeGroup, ResourceID: "group-20990101120000-g0001",
 	}))
 	require.NoError(t, model.RecordAssetResourceWithTx(database, &model.AssetResource{
 		UserID: token.UserId, CreatorTokenID: token.Id, ChannelID: channel.Id,
 		BackendID: "router-backend", ProjectName: "router-project",
-		ResourceType: model.AssetResourceTypeAsset, ResourceID: "asset-id", GroupID: "group-id",
+		ResourceType: model.AssetResourceTypeAsset, ResourceID: "asset-20990101120000-a0001", GroupID: "group-20990101120000-g0001",
 	}))
 	return token, channel
 }
@@ -156,7 +156,7 @@ func TestVolcAssetBearerRouteRelaysWithChannelProfileAndFreshSignature(t *testin
 	engine := gin.New()
 	engine.Use(middleware.BodyStorageCleanup())
 	SetRelayRouter(engine)
-	request := httptest.NewRequest(http.MethodPost, "/v1/assets/ListAssets", bytes.NewReader([]byte(`{"model":"seedance-assets","PageSize":1,"ProjectName":""}`)))
+	request := httptest.NewRequest(http.MethodPost, "/v1/assets/ListAssets", bytes.NewReader([]byte(`{"model":"seedance-assets","Filter":{"GroupType":"AIGC"},"PageSize":1,"ProjectName":""}`)))
 	request.Header.Set("Authorization", "Bearer sk-routerapikey")
 	request.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()
@@ -164,7 +164,7 @@ func TestVolcAssetBearerRouteRelaysWithChannelProfileAndFreshSignature(t *testin
 	engine.ServeHTTP(response, request)
 
 	assert.Equal(t, http.StatusUnprocessableEntity, response.Code, response.Body.String())
-	assert.Equal(t, []byte(`{"ResponseMetadata":{"Error":{"Code":"UpstreamDenied","Message":"upstream asset list request failed"},"RequestId":"request-id"}}`), response.Body.Bytes())
+	assert.Equal(t, []byte(`{"ResponseMetadata":{"RequestId":"request-id","Action":"ListAssets","Version":"2024-01-01","Service":"ark","Region":"cn-beijing","Error":{"Code":"UpstreamDenied","Message":"upstream asset list request failed"}}}`), response.Body.Bytes())
 	assert.Equal(t, 1, upstreamCalls)
 	assert.NotContains(t, response.Body.String(), "router-upstream-sk")
 	assert.NotContains(t, response.Body.String(), "keep-me")
@@ -175,14 +175,16 @@ func TestVolcAssetBearerRouteRejectsUnknownActionWithVolcError(t *testing.T) {
 	engine := gin.New()
 	engine.Use(middleware.BodyStorageCleanup())
 	SetRelayRouter(engine)
-	request := httptest.NewRequest(http.MethodPost, "/v1/assets/UploadAsset", bytes.NewReader([]byte(`{"model":"seedance-assets"}`)))
+	request := httptest.NewRequest(http.MethodPost, "/v1/assets/UploadAsset", bytes.NewReader([]byte(`{"model":"seedance-assets","Filter":{"GroupType":"AIGC"}}`)))
 	request.Header.Set("Authorization", "Bearer sk-routerapikey")
 	request.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()
 
 	engine.ServeHTTP(response, request)
 
-	assert.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
+	// Official gateway rejects an unknown action with 404
+	// InvalidActionOrVersion (probe18-aligned contract behaviour).
+	assert.Equal(t, http.StatusNotFound, response.Code, response.Body.String())
 	var payload struct {
 		ResponseMetadata struct {
 			Error struct {
@@ -191,7 +193,7 @@ func TestVolcAssetBearerRouteRejectsUnknownActionWithVolcError(t *testing.T) {
 		} `json:"ResponseMetadata"`
 	}
 	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &payload))
-	assert.Equal(t, "InvalidAction", payload.ResponseMetadata.Error.Code)
+	assert.Equal(t, "InvalidActionOrVersion", payload.ResponseMetadata.Error.Code)
 }
 
 func TestVolcAssetAuthenticationErrorsUseVolcResponseMetadata(t *testing.T) {
@@ -207,14 +209,22 @@ func TestVolcAssetAuthenticationErrorsUseVolcResponseMetadata(t *testing.T) {
 				request.Header.Set("X-Date", "20000101T000000Z")
 			} else {
 				SetRelayRouter(engine)
-				request = httptest.NewRequest(http.MethodPost, "/v1/assets/ListAssets", bytes.NewReader([]byte(`{"model":"seedance-assets"}`)))
+				request = httptest.NewRequest(http.MethodPost, "/v1/assets/ListAssets", bytes.NewReader([]byte(`{"model":"seedance-assets","Filter":{"GroupType":"AIGC"}}`)))
 				request.Header.Set("Authorization", "Bearer sk-not-a-token")
 				request.Header.Set("Content-Type", "application/json")
 			}
 			response := httptest.NewRecorder()
 			engine.ServeHTTP(response, request)
 
-			assert.Equal(t, http.StatusUnauthorized, response.Code, response.Body.String())
+			wantStatus := http.StatusUnauthorized
+			wantCode := ""
+			if entry == "root" {
+				// Official gateway ladder: a stale X-Date is rejected with the
+				// InvalidTimestamp shape (probe13 k08), HTTP 400.
+				wantStatus = http.StatusBadRequest
+				wantCode = "InvalidTimestamp"
+			}
+			assert.Equal(t, wantStatus, response.Code, response.Body.String())
 			var payload map[string]json.RawMessage
 			require.NoError(t, json.Unmarshal(response.Body.Bytes(), &payload))
 			assert.NotContains(t, payload, "error")
@@ -225,6 +235,9 @@ func TestVolcAssetAuthenticationErrorsUseVolcResponseMetadata(t *testing.T) {
 			}
 			require.NoError(t, json.Unmarshal(payload["ResponseMetadata"], &metadata))
 			assert.NotEmpty(t, metadata.Error.Code)
+			if wantCode != "" {
+				assert.Equal(t, wantCode, metadata.Error.Code)
+			}
 		})
 	}
 }
@@ -261,7 +274,7 @@ func TestVolcAssetUpdateDeletePermissionsUseChannelSetting(t *testing.T) {
 					engine := gin.New()
 					engine.Use(middleware.BodyStorageCleanup())
 					SetRelayRouter(engine)
-					request := httptest.NewRequest(http.MethodPost, "/v1/assets/"+tc.action, bytes.NewReader([]byte(`{"model":"seedance-assets","Id":"asset-id"}`)))
+					request := httptest.NewRequest(http.MethodPost, "/v1/assets/"+tc.action, bytes.NewReader([]byte(`{"model":"seedance-assets","Id":"asset-20990101120000-a0001"}`)))
 					request.Header.Set("Authorization", "Bearer sk-routerapikey")
 					request.Header.Set("Content-Type", "application/json")
 					response := httptest.NewRecorder()
@@ -269,7 +282,7 @@ func TestVolcAssetUpdateDeletePermissionsUseChannelSetting(t *testing.T) {
 
 					if !allowed {
 						assert.Equal(t, http.StatusForbidden, response.Code, response.Body.String())
-						assert.Contains(t, response.Body.String(), `"Code":"permission_denied"`)
+						assert.Contains(t, response.Body.String(), `"Code":"AccessDenied"`)
 						assert.Zero(t, upstreamCalls)
 						var logCount int64
 						require.NoError(t, model.LOG_DB.Model(&model.Log{}).Count(&logCount).Error)
@@ -301,14 +314,14 @@ func TestVolcAssetDramartUnconfirmedWriteFailsClosed(t *testing.T) {
 	engine := gin.New()
 	engine.Use(middleware.BodyStorageCleanup())
 	SetRelayRouter(engine)
-	request := httptest.NewRequest(http.MethodPost, "/v1/assets/UpdateAsset", bytes.NewReader([]byte(`{"model":"seedance-assets","Id":"must-not-update"}`)))
+	request := httptest.NewRequest(http.MethodPost, "/v1/assets/UpdateAsset", bytes.NewReader([]byte(`{"model":"seedance-assets","Id":"asset-20990101120000-mnu01"}`)))
 	request.Header.Set("Authorization", "Bearer sk-routerapikey")
 	request.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()
 	engine.ServeHTTP(response, request)
 
 	assert.Equal(t, http.StatusForbidden, response.Code, response.Body.String())
-	assert.Contains(t, response.Body.String(), `"Code":"permission_denied"`)
+	assert.Contains(t, response.Body.String(), `"Code":"AccessDenied"`)
 	assert.Zero(t, upstreamCalls)
 }
 
@@ -321,8 +334,8 @@ func TestVolcAssetCreateAssetRecordsOwnership(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var forwarded map[string]any
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&forwarded))
-		assert.Equal(t, "group-id", forwarded["GroupId"])
-		_, _ = w.Write([]byte(`{"Result":{"Id":"upstream-asset-id"}}`))
+		assert.Equal(t, "group-20990101120000-g0001", forwarded["GroupId"])
+		_, _ = w.Write([]byte(`{"Result":{"Id":"asset-20990101120000-own01"}}`))
 	}))
 	defer upstream.Close()
 	baseURL := upstream.URL
@@ -334,13 +347,13 @@ func TestVolcAssetCreateAssetRecordsOwnership(t *testing.T) {
 	require.NoError(t, model.RecordAssetResourceWithTx(model.DB, &model.AssetResource{
 		UserID: token.UserId, CreatorTokenID: token.Id, ChannelID: channel.Id,
 		BackendID: "ownership-backend", ProjectName: "ownership-project",
-		ResourceType: model.AssetResourceTypeGroup, ResourceID: "group-id",
+		ResourceType: model.AssetResourceTypeGroup, ResourceID: "group-20990101120000-g0001",
 	}))
 
 	engine := gin.New()
 	engine.Use(middleware.BodyStorageCleanup())
 	SetRelayRouter(engine)
-	request := httptest.NewRequest(http.MethodPost, "/v1/assets/CreateAsset", bytes.NewReader([]byte(`{"model":"seedance-assets","GroupId":"group-id","Name":"owned-asset"}`)))
+	request := httptest.NewRequest(http.MethodPost, "/v1/assets/CreateAsset", bytes.NewReader([]byte(`{"model":"seedance-assets","GroupId":"group-20990101120000-g0001","Name":"owned-asset","URL":"https://example.invalid/a.jpg","AssetType":"Image"}`)))
 	request.Header.Set("Authorization", "Bearer sk-routerapikey")
 	request.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()
@@ -349,7 +362,7 @@ func TestVolcAssetCreateAssetRecordsOwnership(t *testing.T) {
 	require.Equal(t, http.StatusOK, response.Code, response.Body.String())
 	var stored model.AssetResource
 	require.NoError(t, model.DB.Where(
-		"resource_type = ? AND resource_id = ?", model.AssetResourceTypeAsset, "upstream-asset-id",
+		"resource_type = ? AND resource_id = ?", model.AssetResourceTypeAsset, "asset-20990101120000-own01",
 	).Take(&stored).Error)
 	assert.Equal(t, token.UserId, stored.UserID)
 	assert.Equal(t, token.Id, stored.CreatorTokenID)
@@ -357,8 +370,8 @@ func TestVolcAssetCreateAssetRecordsOwnership(t *testing.T) {
 	assert.Equal(t, "ownership-backend", stored.BackendID)
 	assert.Equal(t, "ownership-project", stored.ProjectName)
 	assert.Equal(t, model.AssetResourceTypeAsset, stored.ResourceType)
-	assert.Equal(t, "group-id", stored.GroupID)
-	assert.Equal(t, "upstream-asset-id", stored.ResourceID)
+	assert.Equal(t, "group-20990101120000-g0001", stored.GroupID)
+	assert.Equal(t, "asset-20990101120000-own01", stored.ResourceID)
 }
 
 func TestVolcAssetCreateAssetMissingUpstreamIDFailsClosed(t *testing.T) {
@@ -380,13 +393,13 @@ func TestVolcAssetCreateAssetMissingUpstreamIDFailsClosed(t *testing.T) {
 	require.NoError(t, model.RecordAssetResourceWithTx(model.DB, &model.AssetResource{
 		UserID: token.UserId, CreatorTokenID: token.Id, ChannelID: channel.Id,
 		BackendID: "ownership-backend", ProjectName: "ownership-project",
-		ResourceType: model.AssetResourceTypeGroup, ResourceID: "group-id",
+		ResourceType: model.AssetResourceTypeGroup, ResourceID: "group-20990101120000-g0001",
 	}))
 
 	engine := gin.New()
 	engine.Use(middleware.BodyStorageCleanup())
 	SetRelayRouter(engine)
-	request := httptest.NewRequest(http.MethodPost, "/v1/assets/CreateAsset", bytes.NewReader([]byte(`{"model":"seedance-assets","GroupId":"group-id","Name":"orphan-asset"}`)))
+	request := httptest.NewRequest(http.MethodPost, "/v1/assets/CreateAsset", bytes.NewReader([]byte(`{"model":"seedance-assets","GroupId":"group-20990101120000-g0001","Name":"orphan-asset","URL":"https://example.invalid/a.jpg","AssetType":"Image"}`)))
 	request.Header.Set("Authorization", "Bearer sk-routerapikey")
 	request.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()
@@ -412,7 +425,7 @@ func TestVolcAssetCreateAssetOwnershipRecordFailureFailsClosed(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(previousModelPrice)) })
 
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"Result":{"Id":"record-failure-asset-id"}}`))
+		_, _ = w.Write([]byte(`{"Result":{"Id":"asset-20990101120000-rf001"}}`))
 	}))
 	defer upstream.Close()
 	baseURL := upstream.URL
@@ -424,7 +437,7 @@ func TestVolcAssetCreateAssetOwnershipRecordFailureFailsClosed(t *testing.T) {
 	require.NoError(t, model.RecordAssetResourceWithTx(model.DB, &model.AssetResource{
 		UserID: token.UserId, CreatorTokenID: token.Id, ChannelID: channel.Id,
 		BackendID: "ownership-backend", ProjectName: "ownership-project",
-		ResourceType: model.AssetResourceTypeGroup, ResourceID: "group-id",
+		ResourceType: model.AssetResourceTypeGroup, ResourceID: "group-20990101120000-g0001",
 	}))
 	require.NoError(t, model.DB.Exec(`CREATE TRIGGER reject_asset_ownership BEFORE INSERT ON asset_resources
 		WHEN NEW.resource_type = 'asset' BEGIN SELECT RAISE(FAIL, 'forced asset ownership failure'); END`).Error)
@@ -432,7 +445,7 @@ func TestVolcAssetCreateAssetOwnershipRecordFailureFailsClosed(t *testing.T) {
 	engine := gin.New()
 	engine.Use(middleware.BodyStorageCleanup())
 	SetRelayRouter(engine)
-	request := httptest.NewRequest(http.MethodPost, "/v1/assets/CreateAsset", bytes.NewReader([]byte(`{"model":"seedance-assets","GroupId":"group-id","Name":"orphan-asset"}`)))
+	request := httptest.NewRequest(http.MethodPost, "/v1/assets/CreateAsset", bytes.NewReader([]byte(`{"model":"seedance-assets","GroupId":"group-20990101120000-g0001","Name":"orphan-asset","URL":"https://example.invalid/a.jpg","AssetType":"Image"}`)))
 	request.Header.Set("Authorization", "Bearer sk-routerapikey")
 	request.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()
@@ -440,7 +453,7 @@ func TestVolcAssetCreateAssetOwnershipRecordFailureFailsClosed(t *testing.T) {
 
 	assert.Equal(t, http.StatusInternalServerError, response.Code, response.Body.String())
 	assert.Contains(t, response.Body.String(), `"Code":"AssetOwnershipRegistrationFailed"`)
-	assert.NotContains(t, response.Body.String(), "record-failure-asset-id")
+	assert.NotContains(t, response.Body.String(), "asset-20990101120000-rf001")
 	var assetCount int64
 	require.NoError(t, model.DB.Model(&model.AssetResource{}).Where("resource_type = ?", model.AssetResourceTypeAsset).Count(&assetCount).Error)
 	assert.Zero(t, assetCount)
@@ -450,7 +463,7 @@ func TestVolcAssetCreateAssetOwnershipRecordFailureFailsClosed(t *testing.T) {
 	assert.Equal(t, token.UserId, audit.UserId)
 	assert.Equal(t, http.StatusInternalServerError, audit.Status)
 	assert.False(t, audit.Success)
-	assert.Contains(t, audit.Content, `"resource_id":"record-failure-asset-id"`)
+	assert.Contains(t, audit.Content, `"resource_id":"asset-20990101120000-rf001"`)
 	assert.Contains(t, audit.Content, `"action":"CreateAsset"`)
 	assert.Contains(t, audit.Content, fmt.Sprintf(`"channel_id":%d`, channel.Id))
 	assert.NotContains(t, audit.Content, "ownership-ak")
@@ -468,7 +481,7 @@ func TestVolcAssetCreateAssetUsesTraceableSanitizedName(t *testing.T) {
 	var forwarded map[string]any
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&forwarded))
-		_, _ = w.Write([]byte(`{"Result":{"Id":"asset-id"}}`))
+		_, _ = w.Write([]byte(`{"Result":{"Id":"asset-20990101120000-a0001"}}`))
 	}))
 	defer upstream.Close()
 	baseURL := upstream.URL
@@ -480,13 +493,13 @@ func TestVolcAssetCreateAssetUsesTraceableSanitizedName(t *testing.T) {
 	require.NoError(t, model.RecordAssetResourceWithTx(model.DB, &model.AssetResource{
 		UserID: token.UserId, CreatorTokenID: token.Id, ChannelID: channel.Id,
 		BackendID: "ownership-backend", ProjectName: "ownership-project",
-		ResourceType: model.AssetResourceTypeGroup, ResourceID: "group-id",
+		ResourceType: model.AssetResourceTypeGroup, ResourceID: "group-20990101120000-g0001",
 	}))
 
 	engine := gin.New()
 	engine.Use(middleware.BodyStorageCleanup())
 	SetRelayRouter(engine)
-	request := httptest.NewRequest(http.MethodPost, "/v1/assets/CreateAsset", bytes.NewReader([]byte(`{"model":"seedance-assets","GroupId":"group-id","Name":"我的 素材/一号"}`)))
+	request := httptest.NewRequest(http.MethodPost, "/v1/assets/CreateAsset", bytes.NewReader([]byte(`{"model":"seedance-assets","GroupId":"group-20990101120000-g0001","Name":"我的 素材/一号","URL":"https://example.invalid/a.jpg","AssetType":"Image"}`)))
 	request.Header.Set("Authorization", "Bearer sk-routerapikey")
 	request.Header.Set("Content-Type", "application/json")
 	response := httptest.NewRecorder()
@@ -541,7 +554,7 @@ func TestVolcAssetPerCallBillingHonorsExplicitZeroAndFractionalPrices(t *testing
 			engine := gin.New()
 			engine.Use(middleware.BodyStorageCleanup())
 			SetRelayRouter(engine)
-			request := httptest.NewRequest(http.MethodPost, "/v1/assets/ListAssets", bytes.NewReader([]byte(`{"model":"seedance-assets","PageSize":1}`)))
+			request := httptest.NewRequest(http.MethodPost, "/v1/assets/ListAssets", bytes.NewReader([]byte(`{"model":"seedance-assets","Filter":{"GroupType":"AIGC"},"PageSize":1}`)))
 			request.Header.Set("Authorization", "Bearer sk-routerapikey")
 			request.Header.Set("Content-Type", "application/json")
 			response := httptest.NewRecorder()
@@ -604,13 +617,28 @@ func TestVolcAssetRootProductionRouteReSignsForDramartProfile(t *testing.T) {
 	engine := gin.New()
 	engine.Use(middleware.BodyStorageCleanup())
 	SetVideoRouter(engine)
-	request := signedVolcAssetRouterRequest(t, token, "/?Action=ArkListAssets&Version=2026-01-12", []byte(`{"PageSize":1}`))
+	request := signedVolcAssetRouterRequest(t, token, "/?Action=ArkListAssets&Version=2026-01-12", []byte(`{"Filter":{"GroupType":"AIGC"},"PageSize":1}`))
 	response := httptest.NewRecorder()
 
 	engine.ServeHTTP(response, request)
 
 	assert.Equal(t, http.StatusOK, response.Code, response.Body.String())
-	assert.JSONEq(t, `{"Result":{"Items":[]}}`, response.Body.String())
+	var relayed struct {
+		ResponseMetadata struct {
+			Action  string `json:"Action"`
+			Version string `json:"Version"`
+			Service string `json:"Service"`
+			Region  string `json:"Region"`
+		} `json:"ResponseMetadata"`
+		Result struct {
+			Items []map[string]any `json:"Items"`
+		} `json:"Result"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &relayed))
+	assert.Equal(t, "ArkListAssets", relayed.ResponseMetadata.Action)
+	assert.Equal(t, "2026-01-12", relayed.ResponseMetadata.Version)
+	assert.Equal(t, "dramart", relayed.ResponseMetadata.Service)
+	assert.Empty(t, relayed.Result.Items)
 	assert.Equal(t, 1, upstreamCalls)
 	assert.NotContains(t, response.Body.String(), "dramart-upstream-sk")
 }
@@ -666,17 +694,19 @@ func TestVolcAssetRootRouteEnforcesPseudoModelTokenLimitsBeforeScheduling(t *tes
 }
 
 func TestVolcAssetRootUnknownActionUsesVolcErrorEnvelope(t *testing.T) {
-	_, _ = setupVolcAssetRouterTest(t)
+	token, _ := setupVolcAssetRouterTest(t)
 	relayCalls := 0
 	engine := gin.New()
 	SetVolcAssetRouter(engine, func(c *gin.Context) {
 		relayCalls++
 		c.Status(http.StatusNoContent)
 	})
-	request := httptest.NewRequest(http.MethodPost, "/?Action=ArkUnknown&Version=2026-01-12", nil)
+	request := signedVolcAssetRouterRequest(t, token, "/?Action=ArkUnknown&Version=2026-01-12", []byte(`{}`))
 	response := httptest.NewRecorder()
 	engine.ServeHTTP(response, request)
 
+	// Official gateway: a signed unknown action is rejected after
+	// authentication with the 404 InvalidActionOrVersion shape (probe6 a12).
 	assert.Equal(t, http.StatusNotFound, response.Code, response.Body.String())
 	assert.Zero(t, relayCalls)
 	var payload map[string]json.RawMessage
@@ -689,7 +719,7 @@ func TestVolcAssetRootUnknownActionUsesVolcErrorEnvelope(t *testing.T) {
 		} `json:"Error"`
 	}
 	require.NoError(t, json.Unmarshal(payload["ResponseMetadata"], &metadata))
-	assert.Equal(t, "InvalidAction", metadata.Error.Code)
+	assert.Equal(t, "InvalidActionOrVersion", metadata.Error.Code)
 	assert.NotEmpty(t, metadata.Error.Message)
 }
 
@@ -712,6 +742,7 @@ func TestVolcAssetRootRouteFailsClosedWithoutSwallowingOtherRoutes(t *testing.T)
 		c.Status(http.StatusNoContent)
 	})
 
+	volcToken, _ := setupVolcAssetRouterTest(t)
 	for _, tc := range []struct {
 		name         string
 		method       string
@@ -719,21 +750,157 @@ func TestVolcAssetRootRouteFailsClosedWithoutSwallowingOtherRoutes(t *testing.T)
 		wantStatus   int
 		wantFallback int
 		wantAPICalls int
+		signed       bool
+		wantBody     string
 	}{
 		{name: "GET root remains on web fallback", method: http.MethodGet, target: "/", wantStatus: http.StatusTeapot, wantFallback: 1},
-		{name: "ordinary POST root is not proxied", method: http.MethodPost, target: "/", wantStatus: http.StatusNotFound},
-		{name: "unknown action fails closed", method: http.MethodPost, target: "/?Action=ArkUnknown&Version=2026-01-12", wantStatus: http.StatusNotFound},
+		{name: "bare POST root returns the official MissingParameter error", method: http.MethodPost, target: "/", wantStatus: http.StatusBadRequest, wantBody: `"Error":{"CodeN":100002,"Code":"MissingParameter","Message":"The request is missing Action parameter."}}}`},
+		{name: "unknown action fails closed", method: http.MethodPost, target: "/?Action=ArkUnknown&Version=2026-01-12", wantStatus: http.StatusNotFound, signed: true},
 		{name: "existing API route is unchanged", method: http.MethodPost, target: "/v1/custom", wantStatus: http.StatusNoContent, wantAPICalls: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			beforeFallback, beforeAPI := fallbackCalls, apiCalls
 			request := httptest.NewRequest(tc.method, tc.target, nil)
+			if tc.signed {
+				request = signedVolcAssetRouterRequest(t, volcToken, tc.target, []byte(`{}`))
+			}
 			response := httptest.NewRecorder()
 			engine.ServeHTTP(response, request)
 			assert.Equal(t, tc.wantStatus, response.Code, response.Body.String())
+			if tc.wantBody != "" {
+				assert.Contains(t, response.Body.String(), tc.wantBody)
+				assert.NotContains(t, response.Body.String(), `"Action":`)
+			}
 			assert.Equal(t, tc.wantFallback, fallbackCalls-beforeFallback)
 			assert.Equal(t, tc.wantAPICalls, apiCalls-beforeAPI)
 			assert.Zero(t, relayCalls)
 		})
+	}
+}
+
+// signedVolcAssetRouterRequestFor signs a request with an arbitrary method.
+func signedVolcAssetRouterRequestFor(t *testing.T, token *model.Token, method, target string, body []byte) *http.Request {
+	t.Helper()
+	request := httptest.NewRequest(method, target, bytes.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("X-SDK-Client", "official-go-sdk")
+	require.NoError(t, volcasset.SignRequest(request, body, volcasset.SignConfig{
+		AccessKey: *token.VolcAccessKey, SecretKey: *token.VolcSecretKey,
+		Region: "cn-beijing", Service: "dramart", Version: "2026-01-12", Now: time.Now().UTC(),
+		SignedHeaders: []string{"content-type", "host", "x-content-sha256", "x-date", "x-sdk-client"},
+	}))
+	return request
+}
+
+func TestVolcAssetRootBodyMethodsRelayLikePost(t *testing.T) {
+	for _, method := range []string{http.MethodPut, http.MethodDelete, http.MethodPatch} {
+		t.Run(method, func(t *testing.T) {
+			token, _ := setupVolcAssetRouterTest(t)
+			previousModelPrice := ratio_setting.ModelPrice2JSONString()
+			require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(`{"seedance-assets":0}`))
+			t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateModelPriceByJSONString(previousModelPrice)) })
+			engine := gin.New()
+			relayCalls := 0
+			SetVolcAssetRouter(engine, func(c *gin.Context) {
+				relayCalls++
+				c.Status(http.StatusNoContent)
+			})
+			request := signedVolcAssetRouterRequestFor(t, token, method, "/?Action=ListAssetGroups&Version=2026-01-12", []byte(`{"Filter":{"GroupType":"AIGC"}}`))
+			response := httptest.NewRecorder()
+			engine.ServeHTTP(response, request)
+			assert.Equal(t, http.StatusNoContent, response.Code, response.Body.String())
+			assert.Equal(t, 1, relayCalls)
+		})
+	}
+}
+
+func TestVolcAssetRootOptionsMatchesOfficial(t *testing.T) {
+	_, _ = setupVolcAssetRouterTest(t)
+	engine := gin.New()
+	SetVolcAssetRouter(engine, func(c *gin.Context) { c.Status(http.StatusNoContent) })
+	request := httptest.NewRequest(http.MethodOptions, "/", nil)
+	response := httptest.NewRecorder()
+	engine.ServeHTTP(response, request)
+	assert.Equal(t, http.StatusOK, response.Code, response.Body.String())
+	assert.Contains(t, response.Body.String(), `"CodeN":100022`)
+	assert.Contains(t, response.Body.String(), `"Code":"OptionRequest"`)
+	assert.Contains(t, response.Body.String(), `"Message":"This is options Request."}`)
+	assert.NotContains(t, response.Body.String(), `"Action":`)
+	assert.Empty(t, response.Header().Get("Access-Control-Allow-Origin"))
+
+	request.Header.Set("Origin", "https://example.com")
+	response = httptest.NewRecorder()
+	engine.ServeHTTP(response, request)
+	assert.Equal(t, http.StatusOK, response.Code)
+	assert.Equal(t, "*", response.Header().Get("Access-Control-Allow-Origin"))
+	assert.Equal(t, "GET, POST, OPTIONS", response.Header().Get("Access-Control-Allow-Methods"))
+	assert.Contains(t, response.Header().Get("Access-Control-Allow-Headers"), "X-Content-Sha256")
+}
+
+func TestVolcAssetResponseHeadersMatchOfficialClasses(t *testing.T) {
+	_, _ = setupVolcAssetRouterTest(t)
+	engine := gin.New()
+	engine.Use(middleware.RequestId(), middleware.Version())
+	SetVolcAssetRouter(engine, func(c *gin.Context) { c.Status(http.StatusNoContent) })
+
+	// Gateway error (missing auth): X-Tt-Logid mirrors the body RequestId and
+	// the NewAPI identifying headers are removed.
+	request := httptest.NewRequest(http.MethodPost, "/?Action=ListAssetGroups&Version=2026-01-12", nil)
+	response := httptest.NewRecorder()
+	engine.ServeHTTP(response, request)
+	assert.Equal(t, http.StatusBadRequest, response.Code)
+	assert.Empty(t, response.Header().Get("Vary"), "official 400/401 replies carry no Vary")
+	assert.Empty(t, response.Header().Get("X-Oneapi-Request-Id"))
+	assert.Empty(t, response.Header().Get("X-New-Api-Version"))
+	assert.Empty(t, response.Header().Get("Access-Control-Allow-Origin"))
+	var envelope struct {
+		ResponseMetadata struct {
+			RequestId string `json:"RequestId"`
+		} `json:"ResponseMetadata"`
+	}
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &envelope))
+	// Header names are compared literally: the official gateway emits
+	// "X-Tt-Logid" for gateway errors and "X-TT-LOGID" for business replies.
+	assert.Equal(t, []string{envelope.ResponseMetadata.RequestId}, response.Header()["X-Tt-Logid"])
+	assert.NotContains(t, response.Header(), "X-TT-LOGID")
+
+	// Business error (no CodeN) carries X-TT-LOGID and, with Origin,
+	// Access-Control-Allow-Origin: * like the official service.
+	businessEngine := gin.New()
+	businessEngine.POST("/volc-business", func(c *gin.Context) {
+		volcasset.SetInbound(c, volcasset.Inbound{Action: "ListAssetGroups", Version: "2024-01-01", Service: "ark", Region: volcasset.DefaultRegion})
+		volcasset.WriteError(c, http.StatusBadRequest, "MissingParameter.Filter", "The required parameter Filter is missing.")
+	})
+	request = httptest.NewRequest(http.MethodPost, "/volc-business", nil)
+	request.Header.Set("Origin", "https://example.com")
+	response = httptest.NewRecorder()
+	businessEngine.ServeHTTP(response, request)
+	assert.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
+	assert.Contains(t, response.Body.String(), "MissingParameter.Filter")
+	assert.Equal(t, "*", response.Header().Get("Access-Control-Allow-Origin"))
+	assert.Empty(t, response.Header().Get("Vary"))
+	require.NoError(t, json.Unmarshal(response.Body.Bytes(), &envelope))
+	assert.Equal(t, []string{envelope.ResponseMetadata.RequestId}, response.Header()["X-TT-LOGID"])
+	assert.NotContains(t, response.Header(), "X-Tt-Logid")
+}
+
+func TestVolcAssetVaryFollowsOfficialStatusRule(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		status   int
+		wantVary bool
+	}{{http.StatusOK, true}, {http.StatusForbidden, true}, {http.StatusNotFound, true}, {http.StatusBadRequest, false}, {http.StatusUnauthorized, false}} {
+		engine := gin.New()
+		engine.POST("/vary", func(c *gin.Context) {
+			volcasset.SetInbound(c, volcasset.Inbound{Action: "GetAssetGroup", Version: "2024-01-01", Service: "ark", Region: volcasset.DefaultRegion})
+			volcasset.WriteError(c, tc.status, "NotFound.group_id", "probe")
+		})
+		response := httptest.NewRecorder()
+		engine.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/vary", nil))
+		if tc.wantVary {
+			assert.Equal(t, "Accept-Encoding", response.Header().Get("Vary"), "status %d", tc.status)
+		} else {
+			assert.Empty(t, response.Header().Get("Vary"), "status %d", tc.status)
+		}
 	}
 }

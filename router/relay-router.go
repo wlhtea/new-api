@@ -13,7 +13,15 @@ import (
 )
 
 func SetRelayRouter(router *gin.Engine) {
-	router.Use(middleware.CORS())
+	router.Use(func(c *gin.Context) {
+		// The official volc root endpoint manages its own CORS headers; the
+		// generic middleware would otherwise answer "/" preflights with 204.
+		if c.Request != nil && c.Request.URL.Path != "/" {
+			middleware.CORS()(c)
+		} else {
+			c.Next()
+		}
+	})
 	router.Use(middleware.DecompressRequestMiddleware())
 	router.Use(middleware.BodyStorageCleanup()) // 清理请求体存储
 	router.Use(middleware.StatsMiddleware())

@@ -3,22 +3,32 @@ package router
 import (
 	"github.com/QuantumNous/new-api/controller"
 	"github.com/QuantumNous/new-api/middleware"
+	"github.com/QuantumNous/new-api/service/volcasset"
 
 	"github.com/gin-gonic/gin"
 )
 
-// SetVolcAssetRouter registers the official SDK root endpoint with a real relay handler.
+// SetVolcAssetRouter registers the official SDK root endpoint. The official
+// gateway answers "/" for every body-carrying method: PUT/DELETE/PATCH
+// process the body exactly like POST (probe19) and OPTIONS returns the fixed
+// OptionRequest envelope (probe20); GET/HEAD stay on the web console.
 func SetVolcAssetRouter(router *gin.Engine, relayHandler gin.HandlerFunc) {
-	router.POST("/",
+	assetChain := []gin.HandlerFunc{
 		middleware.RouteTag("relay"),
 		middleware.VolcAssetTokenAuth(),
 		middleware.PrepareVolcAssetRequest(),
 		middleware.ModelRequestRateLimit(),
 		middleware.Distribute(),
 		relayHandler,
-	)
+	}
+	router.POST("/", assetChain...)
+	router.PUT("/", assetChain...)
+	router.DELETE("/", assetChain...)
+	router.PATCH("/", assetChain...)
+	router.OPTIONS("/", func(c *gin.Context) {
+		volcasset.WriteOptionsRequest(c)
+	})
 }
-
 func SetVideoRouter(router *gin.Engine) {
 	SetVolcAssetRouter(router, controller.RelayVolcAsset)
 

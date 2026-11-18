@@ -73,8 +73,9 @@ func validateRequestContract(req *http.Request, query url.Values, bodyHash strin
 	if req == nil || req.URL == nil {
 		return fmt.Errorf("missing request")
 	}
-	if req.Method != http.MethodPost {
-		return fmt.Errorf("Volcengine signing requires POST")
+	if req.Method != http.MethodPost && req.Method != http.MethodPut &&
+		req.Method != http.MethodDelete && req.Method != http.MethodPatch {
+		return fmt.Errorf("Volcengine signing requires a body-carrying method")
 	}
 	if err := validateSignedHeaders(auth.SignedHeaders); err != nil {
 		return err

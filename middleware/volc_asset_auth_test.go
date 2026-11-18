@@ -104,7 +104,8 @@ func TestVolcAssetTokenAuthRequiresSignature(t *testing.T) {
 
 	engine.ServeHTTP(response, request)
 
-	assert.Equal(t, http.StatusUnauthorized, response.Code, response.Body.String())
+	assert.Equal(t, http.StatusBadRequest, response.Code, response.Body.String())
+	assert.Contains(t, response.Body.String(), `"InvalidCredential"`)
 	assert.Zero(t, downstreamCalls)
 }
 
@@ -256,10 +257,12 @@ func TestVolcAssetTokenAuthRejectsSignedContractViolations(t *testing.T) {
 	target := "/?Action=ArkCreateAsset&Version=2026-01-12"
 
 	for _, tc := range []struct {
-		name    string
-		request func(*testing.T) *http.Request
+		name           string
+		expectedStatus int
+		expectedCode   string
+		request        func(*testing.T) *http.Request
 	}{
-		{name: "tampered body", request: func(t *testing.T) *http.Request {
+		{name: "tampered body", expectedStatus: http.StatusUnauthorized, expectedCode: "SignatureDoesNotMatch", request: func(t *testing.T) *http.Request {
 			request := signedVolcAssetRequest(t, *token.VolcAccessKey, *token.VolcSecretKey, target, body)
 			tampered := []byte(`{"Name":"Asset"}`)
 			require.NotEqual(t, body, tampered)
@@ -267,14 +270,14 @@ func TestVolcAssetTokenAuthRejectsSignedContractViolations(t *testing.T) {
 			request.Body = io.NopCloser(bytes.NewReader(tampered))
 			return request
 		}},
-		{name: "wrong credential service", request: func(t *testing.T) *http.Request {
+		{name: "wrong credential service", expectedStatus: http.StatusNotFound, expectedCode: "InvalidActionOrVersion", request: func(t *testing.T) *http.Request {
 			return signedVolcAssetRequestWithProfile(t, *token.VolcAccessKey, *token.VolcSecretKey, "ark", testVolcAssetVersion, target, body)
 		}},
-		{name: "wrong profile version", request: func(t *testing.T) *http.Request {
+		{name: "wrong profile version", expectedStatus: http.StatusNotFound, expectedCode: "InvalidActionOrVersion", request: func(t *testing.T) *http.Request {
 			wrongTarget := "/?Action=ArkCreateAsset&Version=2024-01-01"
 			return signedVolcAssetRequestWithProfile(t, *token.VolcAccessKey, *token.VolcSecretKey, "dramart", "2024-01-01", wrongTarget, body)
 		}},
-		{name: "malformed query", request: func(t *testing.T) *http.Request {
+		{name: "malformed query", expectedStatus: http.StatusUnauthorized, expectedCode: "SignatureDoesNotMatch", request: func(t *testing.T) *http.Request {
 			request := signedVolcAssetRequest(t, *token.VolcAccessKey, *token.VolcSecretKey, target, body)
 			request.URL.RawQuery += "&bad=%zz"
 			request.RequestURI += "&bad=%zz"
@@ -285,7 +288,8 @@ func TestVolcAssetTokenAuthRejectsSignedContractViolations(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			response := httptest.NewRecorder()
 			engine.ServeHTTP(response, tc.request(t))
-			assert.Equal(t, http.StatusUnauthorized, response.Code, response.Body.String())
+			assert.Equal(t, tc.expectedStatus, response.Code, response.Body.String())
+			assert.Contains(t, response.Body.String(), `"`+tc.expectedCode+`"`)
 		})
 	}
 	assert.Zero(t, downstreamCalls)
